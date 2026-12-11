@@ -1,0 +1,1178 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Penjaga Selat</title>
+<style>
+  html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#5b6b72;touch-action:none;
+    -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+  canvas{display:block;width:100vw;height:100vh}
+</style>
+</head>
+<body>
+<canvas id="cv"></canvas>
+<script>
+"use strict";
+// ============ Penjaga Selat v3.1.1 (tutorial di tombol ⓘ pojok atas) ============
+// Defense grid + recruit + merge. SATU arena: musuh keluar dari gua di atas,
+// berjalan turun berliku (jalur S) menuju Raja di kanan bawah.
+const W=720,H=1280, COLS=8, ROWS=11, TILE=84, BX=24, BY=150;
+const cv=document.getElementById('cv'), ctx=cv.getContext('2d');
+let scale=1, offX=0, offY=0;
+function resize(){
+  const dpr=Math.min(window.devicePixelRatio||1,2);
+  cv.width=innerWidth*dpr; cv.height=innerHeight*dpr;
+  scale=Math.min(innerWidth/W, innerHeight/H);
+  offX=(innerWidth-W*scale)/2; offY=(innerHeight-H*scale)/2;
+  ctx.setTransform(dpr*scale,0,0,dpr*scale,dpr*offX,dpr*offY);
+}
+addEventListener('resize',resize); resize();
+// Asset gambar (assets/img/*.png); bila belum termuat, gambar vektor lama dipakai.
+const IMG={};
+["king","hero","ular","kepiting","hiu","kraken","rajakepiting","naga","sword","axe","spear","bow","gold","heart",
+ "skill","boat","tile_path","tile_build","tile_rock","mountain","portal","cave","banner","laurel",
+ "fx_lightning","fx_splash","fx_coins","fx_explosion","btn_red","btn_green","pause","flag",
+ "troop_sword","troop_axe","troop_spear","troop_bow","apple","shovel",
+ "hero_petir","hero_bulan","hero_laut",
+ "tok_mahkota","tok_petir","tok_bulan","tok_tanduk","tok_trisula","tok_ombak","logo"]
+.forEach(n=>{const im=new Image();im.src="img/"+n+".png";IMG[n]=im;});
+function imgOK(n){const im=IMG[n];return im&&im.complete&&im.naturalWidth>0;}
+function drawImg(n,cx,cy,w,h){
+  if(!imgOK(n))return false;
+  const im=IMG[n];h=h||w*im.naturalHeight/im.naturalWidth;
+  ctx.drawImage(im,cx-w/2,cy-h/2,w,h);return true;
+}
+function drawImgH(n,cx,cy,h){ // gambar setinggi h, lebar mengikuti rasio
+  if(!imgOK(n))return false;
+  const im=IMG[n],w=h*im.naturalWidth/im.naturalHeight;
+  ctx.drawImage(im,cx-w/2,cy-h/2,w,h);return true;
+}
+// Tinggi sprite agar BADAN semua karakter sama besar (tombak menjulang di atas kepala,
+// jadi sprite Penombak digambar lebih tinggi agar badannya seukuran yang lain)
+const CHAR_H={troop_sword:1,troop_axe:1.02,troop_spear:1.16,troop_bow:1,hero:1,king:1,apple:0.92,shovel:1.05};
+function drawChar(n,cx,cy,bodyH){return drawImgH(n,cx,cy,bodyH*(CHAR_H[n]||1));}
+function drawImgBox(n,x,y,w,h){ // regangkan memenuhi kotak (tile/tombol/banner)
+  if(!imgOK(n))return false;
+  ctx.drawImage(IMG[n],x,y,w,h);return true;
+}
+
+// Peta: # batu (tidak bisa dibangun)  B petak bangun  . jalur  P portal  K raja  M gunung
+const BASE_MAP=[
+ "#BB#.BB#",
+ "BB#B.B#B",
+ "B....BBB",
+ "B.BBBB#B",
+ "#.BB#BBB",
+ "B......B",
+ "BBB#BB.B",
+ "B#BBBB.B",
+ "BBB....B",
+ "#BB.BBBB",
+ "#BB....K",
+];
+// Jalur musuh (koordinat petak, pusat). tp:true = menyelam/teleport ke titik berikut.
+const BASE_PATH=[
+ {x:4,y:-0.35},{x:4,y:2},{x:1,y:2},{x:1,y:5},{x:6,y:5},
+ {x:6,y:8},{x:3,y:8},{x:3,y:10},{x:7,y:10}
+];
+let MAP=BASE_MAP, PATH=BASE_PATH, KING_POS=[7,10], CAVE_POS=[4,0];
+const ZONES=[["SELAT MAUT","#8fa8b5"],["TELUK KARANG","#7fb5a8"],["LAUT ES","#a8c8d8"],
+             ["GUNUNG API","#b59a8a"],["JURANG NAGA","#8a8fb5"]];
+function rngSeed(seed){let a=seed>>>0;return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);
+  t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function genMap(level){ // 50 map berbeda, deterministik per level
+  if(level<=1){MAP=BASE_MAP;PATH=BASE_PATH;KING_POS=[7,10];CAVE_POS=[4,0];
+    return["3,1","5,1","2,3","0,3","4,6","7,6","5,7","2,8","4,9","2,10"];}
+  const rng=rngSeed(level*7919+13);
+  const side=()=>rng()<0.5?Math.floor(rng()*2):6+Math.floor(rng()*2);
+  const sx=2+Math.floor(rng()*4);
+  const r1=1+Math.floor(rng()*3), c1=side();
+  const r2=Math.min(7,r1+2+Math.floor(rng()*2)), c2=c1<4?6+Math.floor(rng()*2):Math.floor(rng()*2);
+  const r3=Math.min(9,r2+2+Math.floor(rng()*2)), c3=c2<4?6+Math.floor(rng()*2):Math.floor(rng()*2);
+  PATH=[{x:sx,y:-0.35},{x:sx,y:r1},{x:c1,y:r1},{x:c1,y:r2},{x:c2,y:r2},
+        {x:c2,y:r3},{x:c3,y:r3},{x:c3,y:10}];
+  KING_POS=[c3,10];CAVE_POS=[sx,0];
+  const g=Array.from({length:11},()=>Array(8).fill("B"));
+  for(let i=0;i<PATH.length-1;i++){
+    let{x,y}=PATH[i];const b=PATH[i+1];
+    const dx=Math.sign(b.x-x),dy=Math.sign(b.y-y);
+    let cx=Math.round(x),cy=Math.max(0,Math.round(y));
+    g[cy][cx]=".";
+    while(cx!==b.x||cy!==b.y){cx+=dx;cy+=dy;if(cy>=0&&cy<11&&cx>=0&&cx<8)g[cy][cx]=".";}
+  }
+  g[10][c3]="K";
+  const builds=[];for(let r=0;r<11;r++)for(let c=0;c<8;c++)if(g[r][c]==="B")builds.push([c,r]);
+  // batu acak
+  const shuffled=[...builds].sort(()=>rng()-0.5);
+  shuffled.slice(0,7).forEach(([c,r])=>g[r][c]="#");
+  MAP=g.map(row=>row.join(""));
+  // petak terkunci premium: B yang menempel jalur
+  const near=builds.filter(([c,r])=>g[r][c]==="B"&&
+    [[1,0],[-1,0],[0,1],[0,-1]].some(([dc,dr])=>{
+      const cc=c+dc,rr2=r+dr;return rr2>=0&&rr2<11&&cc>=0&&cc<8&&(g[rr2][cc]==="."||g[rr2][cc]==="K");}));
+  return near.sort(()=>rng()-0.5).slice(0,10).map(([c,r])=>c+","+r);
+}
+function questProgress(){try{return JSON.parse(localStorage.getItem("ps_quest")||'{"unlocked":1,"stars":{}}');}
+  catch(e){return{unlocked:1,stars:{}};}}
+function saveQuest(level,stars){try{const q=questProgress();
+  q.unlocked=Math.max(q.unlocked,Math.min(50,level+1));
+  q.stars[level]=Math.max(q.stars[level]||0,stars);
+  localStorage.setItem("ps_quest",JSON.stringify(q));}catch(e){}}
+const WEAPONS={
+ sword:{name:"Pendekar", dmg:13, rate:0.55, range:1.75, splash:0,   color:"#dfe7ee", tint:"#e8f1f8"},
+ axe:  {name:"Penebas",  dmg:28, rate:1.15, range:1.75, splash:0.75,color:"#c9d4dd", tint:"#f3e9dc"},
+ spear:{name:"Penombak", dmg:17, rate:0.85, range:2.75, splash:0,   color:"#e8dcc0", tint:"#eef3e2"},
+ bow:  {name:"Pemanah",  dmg:10, rate:0.45, range:3.75, splash:0,   color:"#d8b98a", tint:"#f6ecd9"},
+ hero: {name:"Ksatria",dmg:42, rate:0.70, range:2.45, splash:0,   color:"#ffd76a", tint:"#f7d9e8"},
+ apple:{name:"Apel Emas",dmg:0, rate:999, range:0, splash:0, color:"#ffd76a", tint:"#fdf3d8"},
+ shovel:{name:"Sekop",dmg:0, rate:999, range:0, splash:0, color:"#e8a34e", tint:"#f3e9dc"},
+ hero_petir:{name:"Dewa Petir",dmg:52,rate:0.80,range:2.6,splash:0.9,color:"#ffd76a",tint:"#fdf3d8"},
+ hero_bulan:{name:"Dewi Bulan",dmg:40,rate:0.45,range:3.6,splash:0,color:"#9fd8e8",tint:"#e3f2f7"},
+ hero_laut:{name:"Raja Laut",dmg:58,rate:1.00,range:2.4,splash:1.1,color:"#4fb3c9",tint:"#dff3f7"},
+ tok_mahkota:{name:"Mahkota",dmg:0,rate:999,range:0,splash:0,color:"#ffd76a",tint:"#fdf3d8"},
+ tok_petir:{name:"Petir",dmg:0,rate:999,range:0,splash:0,color:"#ffd76a",tint:"#fdf3d8"},
+ tok_bulan:{name:"Bulan",dmg:0,rate:999,range:0,splash:0,color:"#9fd8e8",tint:"#e3f2f7"},
+ tok_tanduk:{name:"Tanduk",dmg:0,rate:999,range:0,splash:0,color:"#e8c98a",tint:"#f7ecd4"},
+ tok_trisula:{name:"Trisula",dmg:0,rate:999,range:0,splash:0,color:"#4fb3c9",tint:"#dff3f7"},
+ tok_ombak:{name:"Ombak",dmg:0,rate:999,range:0,splash:0,color:"#4fb3c9",tint:"#dff3f7"},
+};
+const TYPES=["sword","axe","spear","bow"];
+const TOKENS=["tok_mahkota","tok_petir","tok_bulan","tok_tanduk","tok_trisula","tok_ombak"];
+const RECIPES={ // pasangan token -> hero
+ "tok_mahkota+tok_petir":"hero_petir",
+ "tok_bulan+tok_tanduk":"hero_bulan",
+ "tok_ombak+tok_trisula":"hero_laut",
+};
+const HEROES=["hero_petir","hero_bulan","hero_laut"];
+const isToken=t=>TOKENS.includes(t);
+const isHeroType=t=>t==="hero"||HEROES.includes(t);
+function recipeOf(a,b){return RECIPES[[a,b].sort().join("+")]||null;}
+function unitImg(u){return (isToken(u.type)||isHeroType(u.type)||u.type==="apple"||u.type==="shovel")?u.type:"troop_"+u.type;}
+function heroOwned(){try{return JSON.parse(localStorage.getItem("ps_heroes")||"[]");}catch(e){return[];}}
+function markHeroOwned(h){try{const o=heroOwned();if(!o.includes(h)){o.push(h);localStorage.setItem("ps_heroes",JSON.stringify(o));}}catch(e){}}
+function hasUnitType(t){return Object.values(S.grid).some(u=>u.type===t)||S.bench.some(u=>u&&u.type===t);}
+function combineHero(heroType,c,r){
+  markHeroOwned(heroType);
+  burst(c,r,"#ffd76a",30);addFx("fx_explosion",c,r,170,0.8);addFx("fx_coins",c,r,140,0.8);
+  toast("⭐ HERO "+WEAPONS[heroType].name.toUpperCase()+" TERPANGGIL!");
+  beep(523,0.14,"triangle",0.08);setTimeout(()=>beep(784,0.16,"triangle",0.08),110);
+  setTimeout(()=>beep(1046,0.2,"triangle",0.08),230);
+}
+const ENEMIES={
+ ular:   {hp:36,   speed:0.55, gold:1,  r:26},
+ kepiting:{hp:120, speed:0.32, gold:1,  r:28},
+ hiu:    {hp:58,   speed:0.88, gold:1,  r:27},
+ kraken: {hp:850, speed:0.27, gold:1, r:40},
+ naga:   {hp:780, speed:0.28, gold:1, r:42},
+ rajakepiting:{hp:1300,speed:0.22, gold:1, r:42},
+};
+
+let S;
+function newGame(gameMode,level){
+  gameMode=gameMode||"endless";level=level||1;
+  const lockedList=genMap(gameMode==="quest"?level:1);
+  const zone=ZONES[Math.min(4,Math.floor((level-1)/10))];
+  S={mode:"menu", gameMode, level,
+     maxWave:gameMode==="quest"?5+(level-1)%6:10,
+     mapName:gameMode==="quest"?zone[0]+" "+level:"SELAT MAUT",
+     bg:gameMode==="quest"?zone[1]:"#8fa8b5",
+     gold:40, lives:3, wave:1, recruits:0,
+     grid:{}, bench:[null,null,null,null,null],
+     enemies:[], projs:[], parts:[], floaters:[], fx:[],
+     queue:[], spawnT:0, waveActive:false, speed:1, muted:false,
+     selBench:-1, selTile:null, showCollection:false, showInfo:false, toast:"", toastT:0, skillCd:0,
+     kills:0, won:false, time:0, autoT:3,
+     autoWave:(()=>{try{return localStorage.getItem("ps_auto")==="1";}catch(e){return false;}})()};
+  S.locked={};lockedList.forEach(k=>S.locked[k]=true); // petak premium dekat jalur
+}
+newGame();
+const key=(c,r)=>c+","+r;
+const recruitCost=()=>Math.min(10+Math.floor(S.recruits*1.5),28);
+function toast(t){S.toast=t;S.toastT=2.2;}
+// ---- suara ----
+let AC=null;
+function beep(f,d,type,g){
+  if(S.muted)return;
+  try{
+    AC=AC||new (window.AudioContext||window.webkitAudioContext)();
+    const o=AC.createOscillator(),gn=AC.createGain();
+    o.type=type||"square";o.frequency.value=f;
+    gn.gain.setValueAtTime(g||0.04,AC.currentTime);
+    gn.gain.exponentialRampToValueAtTime(0.0001,AC.currentTime+(d||0.08));
+    o.connect(gn);gn.connect(AC.destination);o.start();o.stop(AC.currentTime+(d||0.08));
+  }catch(e){}
+}
+// ---- logika ----
+function recruit(){
+  const cost=recruitCost();
+  const slot=S.bench.indexOf(null);
+  if(slot<0){toast("Bangku penuh! Taruh dulu pasukannya.");beep(160,0.12);return;}
+  if(S.gold<cost){toast("Gold kurang! Butuh "+cost);beep(160,0.12);return;}
+  S.gold-=cost;S.recruits++;
+  const roll=Math.random();
+  const t=roll<0.18?TOKENS[Math.floor(Math.random()*TOKENS.length)]
+    :roll<0.30?"apple":(roll<0.42?"shovel":TYPES[Math.floor(Math.random()*TYPES.length)]);
+  S.bench[slot]={type:t,lv:1};
+  S.selBench=slot;S.selTile=null;
+  toast(isToken(t)?"Token "+WEAPONS[t].name+"! Gabungkan dengan pasangannya jadi Hero (lihat 📖 Koleksi)."
+       :t==="apple"?"Apel Emas! Taruh di petak biru, menghasilkan gold berkala."
+       :t==="shovel"?"Sekop! Seret ke petak bertanda + untuk membukanya."
+       :WEAPONS[t].name+" direkrut! Seret ke petak biru.");
+  beep(660,0.09,"triangle",0.06);setTimeout(()=>beep(880,0.09,"triangle",0.06),70);
+}
+function startWave(){
+  if(S.waveActive||S.mode!=="play")return;
+  const w=S.wave, q=[];
+  const n=6+w*2;
+  for(let i=0;i<n;i++){
+    let t="ular";const r=Math.random();
+    if(w>=2&&r<0.22)t="kepiting";
+    else if(w>=3&&r<0.45)t="hiu";
+    q.push(t);
+  }
+  let boss=null;
+  if(w%5===0||(S.gameMode==="quest"&&w===S.maxWave)){
+    boss=["kraken","naga","rajakepiting"][((S.gameMode==="quest"?S.level:w/5)-1)%3];q.push(boss);}
+  S.queue=q;S.spawnT=0;S.waveActive=true;
+  const BOSS_NAME={kraken:"KRAKEN",naga:"NAGA LAUT",rajakepiting:"RAJA KEPITING"};
+  toast(boss?"⚠️ Wave "+w+" — BOS "+BOSS_NAME[boss]+" datang!":"Wave "+w+" datang!");
+  beep(boss?196:392,0.15,"sawtooth",0.05);
+}
+function spawnEnemy(type){
+  const base=ENEMIES[type];
+  const isBoss=["kraken","naga","rajakepiting"].includes(type);
+  const hpMul=(1+(S.wave-1)*0.35+(isBoss?Math.max(0,S.wave/5-1)*0.8:0))*(S.gameMode==="quest"?1+(S.level-1)*0.10:1);
+  S.enemies.push({type,x:PATH[0].x,y:PATH[0].y,seg:0,dist:0,
+    hp:base.hp*hpMul,maxhp:base.hp*hpMul,speed:base.speed*(0.92+Math.random()*0.16),
+    gold:base.gold,r:base.r,flash:0,wob:Math.random()*6.28});
+}
+function damage(e,dmg,slow){
+  if(slow)e.slowT=Math.max(e.slowT||0,1.6);
+  if(e.type==="kepiting")dmg*=0.8;
+  if(e.type==="rajakepiting")dmg*=0.7; // cangkang raja
+  e.hp-=dmg;e.flash=0.12;
+  if(S.floaters.length<24)floater(e.x+(Math.random()-0.5)*0.5,e.y-0.55,String(Math.round(dmg)),"#ffffff");
+  if(e.hp<=0&&!e.dead){
+    e.dead=true;S.kills++;S.gold+=e.gold;
+    floater(e.x,e.y-0.5,"+"+e.gold,"#ffd76a");
+    burst(e.x,e.y,["kraken","naga","rajakepiting"].includes(e.type)?"#b48ce8":"#7fd4e8",["kraken","naga","rajakepiting"].includes(e.type)?36:14);
+    addFx(["kraken","naga","rajakepiting"].includes(e.type)?"fx_explosion":"fx_splash",e.x,e.y,["kraken","naga","rajakepiting"].includes(e.type)?190:105);
+    addFx("fx_coins",e.x,e.y-0.3,84,0.7);
+    beep(["kraken","naga","rajakepiting"].includes(e.type)?110:520,0.07,"triangle",0.035);
+  }
+}
+function addFx(name,gx,gy,size,dur){
+  S.fx.push({name,x:BX+(gx+0.5)*TILE,y:BY+(gy+0.5)*TILE,t:0,dur:dur||0.55,size:size||110});
+}
+function floater(gx,gy,txt,color){S.floaters.push({x:BX+(gx+0.5)*TILE,y:BY+(gy+0.5)*TILE,txt,color,t:0});}
+function burst(gx,gy,color,n){
+  for(let i=0;i<n;i++){const a=Math.random()*6.28,v=40+Math.random()*130;
+    S.parts.push({x:BX+(gx+0.5)*TILE,y:BY+(gy+0.5)*TILE,vx:Math.cos(a)*v,vy:Math.sin(a)*v-40,t:0,color});}
+}
+function skill(){
+  if(S.mode!=="play")return;
+  if(S.skillCd>0){toast("Badai siap dalam "+Math.ceil(S.skillCd)+" detik");return;}
+  if(!S.enemies.length){toast("Belum ada musuh untuk disambar.");return;}
+  S.skillCd=30;
+  const dmg=60+S.wave*22;
+  [...S.enemies].forEach(e=>{addFx("fx_lightning",e.x,e.y-0.35,120,0.5);burst(e.x,e.y,"#ffe98a",8);damage(e,dmg);});
+  toast("BADAI PETIR! Semua musuh kena "+dmg);
+  beep(90,0.35,"sawtooth",0.09);
+}
+function update(dt){
+  S.time+=dt;
+  if(S.toastT>0)S.toastT-=dt;
+  if(S.skillCd>0)S.skillCd-=dt;
+  // spawn
+  if(S.queue.length){
+    S.spawnT-=dt;
+    if(S.spawnT<=0){spawnEnemy(S.queue.shift());S.spawnT=S.wave>=5?0.85:1.05;}
+  }
+  // musuh jalan
+  for(const e of S.enemies){
+    if(e.flash>0)e.flash-=dt;
+    if(e.slowT>0)e.slowT-=dt;
+    let move=e.speed*(e.slowT>0?0.55:1)*dt;
+    while(move>0&&e.seg<PATH.length-1){
+      const a=PATH[e.seg],b=PATH[e.seg+1];
+      if(a.tp){e.x=b.x;e.y=b.y;e.seg++;burst(e.x,e.y,"#7fd4e8",10);addFx("fx_splash",e.x,e.y,110);continue;}
+      const dx=b.x-e.x,dy=b.y-e.y,d=Math.hypot(dx,dy);
+      if(d<=move){e.x=b.x;e.y=b.y;e.dist+=d;move-=d;e.seg++;}
+      else{e.x+=dx/d*move;e.y+=dy/d*move;e.dist+=move;move=0;if(Math.abs(dx)>0.01)e.dirx=Math.sign(dx);}
+    }
+    if(e.seg>=PATH.length-1&&!e.dead){
+      e.dead=true;e.reached=true;
+      S.lives-=["kraken","naga","rajakepiting"].includes(e.type)?3:1;
+      toast(["kraken","naga","rajakepiting"].includes(e.type)?"BOS menerobos! Raja jatuh!":"Musuh lolos! Nyawa Raja tersisa "+Math.max(S.lives,0));
+      beep(140,0.3,"sawtooth",0.08);burst(7,10,"#ff6b6b",20);
+      if(S.lives<=0){S.mode="over";}
+    }
+  }
+  S.enemies=S.enemies.filter(e=>!e.dead);
+  // senjata menembak
+  for(const k in S.grid){
+    const u=S.grid[k],[c,r]=k.split(",").map(Number);
+    const st=WEAPONS[u.type];
+    u.cd-=dt;if(u.anim>0)u.anim-=dt;
+    if(u.type==="apple"){
+      u.prod=(u.prod||0)+dt;
+      if(u.prod>=6){u.prod=0;const g=2*u.lv;S.gold+=g;
+        floater(c,r-0.4,"+"+g+" gold","#ffd76a");addFx("fx_coins",c,r,76,0.6);beep(980,0.06,"triangle",0.03);}
+      continue;
+    }
+    if(u.type==="shovel")continue;
+    if(u.cd>0)continue;
+    const range=st.range+(u.lv-1)*0.08;
+    let best=null;
+    for(const e of S.enemies){
+      const d=Math.hypot(e.x-c,e.y-r);
+      if(d<=range&&(!best||e.dist>best.dist))best=e;
+    }
+    if(best){
+      u.cd=st.rate;u.anim=0.18;
+      S.projs.push({x:c,y:r,target:best,type:u.type,
+        dmg:st.dmg*Math.pow(1.85,u.lv-1),splash:st.splash,speed:9});
+    }
+  }
+  // proyektil
+  for(const p of S.projs){
+    const t=p.target;
+    if(t.dead){p.done=true;continue;}
+    const dx=t.x-p.x,dy=t.y-p.y,d=Math.hypot(dx,dy),step=p.speed*dt;
+    if(d<=step+0.08){
+      p.done=true;
+      if(p.splash>0){
+        burst(t.x,t.y,"#ffb36b",10);addFx("fx_explosion",t.x,t.y,120,0.45);
+        [...S.enemies].forEach(e=>{if(Math.hypot(e.x-t.x,e.y-t.y)<=p.splash)damage(e,p.dmg,p.type==="hero_laut");});
+      }else damage(t,p.dmg);
+    }else{p.x+=dx/d*step;p.y+=dy/d*step;p.ang=Math.atan2(dy,dx);}
+  }
+  S.projs=S.projs.filter(p=>!p.done);
+  S.enemies=S.enemies.filter(e=>!e.dead);
+  // partikel & floater
+  for(const p of S.parts){p.t+=dt;p.x+=p.vx*dt;p.y+=p.vy*dt;p.vy+=260*dt;}
+  S.parts=S.parts.filter(p=>p.t<0.6);
+  for(const f of S.fx)f.t+=dt;
+  S.fx=S.fx.filter(f=>f.t<f.dur);
+  for(const f of S.floaters){f.t+=dt;f.y-=34*dt;}
+  S.floaters=S.floaters.filter(f=>f.t<1);
+  // auto wave: mulai sendiri 3 detik setelah wave bersih (ada pasukan di papan)
+  if(S.autoWave&&!S.waveActive&&S.mode==="play"&&Object.keys(S.grid).length>0){
+    S.autoT-=dt;
+    if(S.autoT<=0){S.autoT=3;startWave();}
+  }else if(S.waveActive)S.autoT=3;
+  // wave selesai?
+  if(S.waveActive&&!S.queue.length&&!S.enemies.length&&S.mode==="play"){
+    S.waveActive=false;
+    const bonus=0;
+    if(S.gameMode==="quest"&&S.wave>=S.maxWave&&!S.won){
+      S.won=true;S.mode="win";saveQuest(S.level,S.lives);}
+    else if(S.gameMode==="endless"&&S.wave===10&&!S.won){S.won=true;S.mode="win";}
+    else toast("Wave "+S.wave+" bersih!");
+    S.wave++;
+    beep(784,0.12,"triangle",0.06);setTimeout(()=>beep(1046,0.14,"triangle",0.06),110);
+  }
+}
+// ---- gambar ----
+function rr(x,y,w,h,r){ctx.beginPath();ctx.moveTo(x+r,y);ctx.arcTo(x+w,y,x+w,y+h,r);
+  ctx.arcTo(x+w,y+h,x,y+h,r);ctx.arcTo(x,y+h,x,y,r);ctx.arcTo(x,y,x+w,y,r);ctx.closePath();}
+function txt(s,x,y,size,color,align,bold){
+  ctx.font=(bold===false?"":"bold ")+size+"px system-ui,sans-serif";
+  ctx.textAlign=align||"center";ctx.textBaseline="middle";
+  ctx.fillStyle="rgba(0,0,0,0.45)";ctx.fillText(s,x+2,y+2);
+  ctx.fillStyle=color;ctx.fillText(s,x,y);
+}
+function drawWeaponIcon(type,cx,cy,s,lv){
+  ctx.save();ctx.translate(cx,cy);ctx.lineWidth=Math.max(3,s*0.09);ctx.lineCap="round";
+  if(type==="sword"||type==="hero"){
+    ctx.rotate(-0.7);
+    ctx.strokeStyle="#eef4f9";ctx.lineWidth=Math.max(6,s*0.16);ctx.beginPath();ctx.moveTo(0,s*0.30);ctx.lineTo(0,-s*0.52);ctx.stroke();ctx.lineWidth=Math.max(3,s*0.09);
+    ctx.strokeStyle="#8a97a3";ctx.beginPath();ctx.moveTo(0,-s*0.5);ctx.lineTo(s*0.10,-s*0.34);ctx.lineTo(0,-s*0.30);ctx.stroke();
+    ctx.strokeStyle="#c9973f";ctx.beginPath();ctx.moveTo(-s*0.26,s*0.16);ctx.lineTo(s*0.26,s*0.16);ctx.stroke();
+    ctx.strokeStyle="#6b4a2a";ctx.beginPath();ctx.moveTo(0,s*0.16);ctx.lineTo(0,s*0.46);ctx.stroke();
+    ctx.fillStyle="#c9973f";ctx.beginPath();ctx.arc(0,s*0.5,s*0.09,0,6.29);ctx.fill();
+  }else if(type==="axe"){
+    ctx.rotate(0.5);
+    ctx.strokeStyle="#7a5230";ctx.beginPath();ctx.moveTo(0,s*0.52);ctx.lineTo(0,-s*0.42);ctx.stroke();
+    ctx.fillStyle="#d7e1e9";ctx.beginPath();
+    ctx.moveTo(0,-s*0.48);ctx.quadraticCurveTo(s*0.55,-s*0.40,s*0.5,s*0.02);
+    ctx.quadraticCurveTo(s*0.28,-s*0.08,0,-s*0.05);ctx.closePath();ctx.fill();
+    ctx.strokeStyle="#8a97a3";ctx.lineWidth=2;ctx.stroke();
+  }else if(type==="spear"){
+    ctx.rotate(0.65);
+    ctx.strokeStyle="#7a5230";ctx.beginPath();ctx.moveTo(0,s*0.55);ctx.lineTo(0,-s*0.28);ctx.stroke();
+    ctx.fillStyle="#eef4f9";ctx.beginPath();
+    ctx.moveTo(0,-s*0.62);ctx.lineTo(s*0.20,-s*0.20);ctx.lineTo(-s*0.20,-s*0.20);ctx.closePath();ctx.fill();
+  }else if(type==="bow"){
+    ctx.strokeStyle="#8a5a2e";ctx.beginPath();ctx.arc(-s*0.28,0,s*0.52,-1.15,1.15);ctx.stroke();
+    ctx.strokeStyle="#e8e2d2";ctx.lineWidth=2;
+    const ex=-s*0.28+Math.cos(1.15)*s*0.52,ey=Math.sin(1.15)*s*0.52;
+    ctx.beginPath();ctx.moveTo(ex,-ey);ctx.lineTo(ex,ey);ctx.stroke();
+    ctx.strokeStyle="#d8b98a";ctx.lineWidth=Math.max(3,s*0.07);
+    ctx.beginPath();ctx.moveTo(-s*0.1,0);ctx.lineTo(s*0.52,0);ctx.stroke();
+    ctx.fillStyle="#eef4f9";ctx.beginPath();
+    ctx.moveTo(s*0.62,0);ctx.lineTo(s*0.42,-s*0.1);ctx.lineTo(s*0.42,s*0.1);ctx.closePath();ctx.fill();
+  }
+  ctx.restore();
+  if(lv&&type!=="hero"){
+    ctx.fillStyle="#3a2c18";ctx.beginPath();ctx.arc(cx+s*0.52,cy-s*0.52,s*0.24,0,6.29);ctx.fill();
+    txt(String(lv),cx+s*0.52,cy-s*0.51,s*0.34,"#ffd76a");
+  }
+}
+function drawHero(cx,cy,s){
+  // ksatria: helm emas + jambul merah + tombak
+  ctx.fillStyle="#f2c14e";ctx.beginPath();ctx.arc(cx,cy+s*0.05,s*0.42,0,6.29);ctx.fill();
+  ctx.fillStyle="#d64545";ctx.beginPath();
+  ctx.ellipse(cx,cy-s*0.42,s*0.16,s*0.30,0.3,0,6.29);ctx.fill();
+  ctx.fillStyle="#ffe1b8";ctx.beginPath();ctx.arc(cx,cy+s*0.12,s*0.30,0,6.29);ctx.fill();
+  ctx.fillStyle="#2b2b2b";
+  ctx.beginPath();ctx.arc(cx-s*0.11,cy+s*0.08,s*0.045,0,6.29);ctx.fill();
+  ctx.beginPath();ctx.arc(cx+s*0.11,cy+s*0.08,s*0.045,0,6.29);ctx.fill();
+  ctx.strokeStyle="#2b2b2b";ctx.lineWidth=3;ctx.beginPath();
+  ctx.moveTo(cx-s*0.14,cy+s*0.30);ctx.lineTo(cx+s*0.14,cy+s*0.30);ctx.stroke();
+  drawWeaponIcon("spear",cx-s*0.52,cy,s*0.85,0);
+}
+function drawKing(cx,cy,s){
+  ctx.fillStyle="#f2c14e";ctx.beginPath();
+  ctx.moveTo(cx-s*0.42,cy-s*0.18);ctx.lineTo(cx-s*0.42,cy-s*0.55);ctx.lineTo(cx-s*0.18,cy-s*0.30);
+  ctx.lineTo(cx,cy-s*0.62);ctx.lineTo(cx+s*0.18,cy-s*0.30);ctx.lineTo(cx+s*0.42,cy-s*0.55);
+  ctx.lineTo(cx+s*0.42,cy-s*0.18);ctx.closePath();ctx.fill();
+  ctx.fillStyle="#ffe1b8";ctx.beginPath();ctx.arc(cx,cy+s*0.14,s*0.36,0,6.29);ctx.fill();
+  ctx.fillStyle="#4a3721";ctx.beginPath();ctx.ellipse(cx,cy+s*0.42,s*0.30,s*0.20,0,0,6.29);ctx.fill();
+  ctx.fillStyle="#2b2b2b";
+  ctx.beginPath();ctx.arc(cx-s*0.13,cy+s*0.06,s*0.05,0,6.29);ctx.fill();
+  ctx.beginPath();ctx.arc(cx+s*0.13,cy+s*0.06,s*0.05,0,6.29);ctx.fill();
+}
+function drawEnemy(e){
+  const x=BX+(e.x+0.5)*TILE,y=BY+(e.y+0.5)*TILE,r=e.r;
+  if(imgOK(e.type)){
+    const bob=Math.sin(S.time*6+e.wob)*4;
+    const h=["kraken","naga","rajakepiting"].includes(e.type)?82:68;
+    ctx.save();ctx.translate(x,y+bob);
+    if((e.type==="ular"||e.type==="hiu"||e.type==="naga")&&e.dirx>0)ctx.scale(-1,1);
+    if((e.type==="ular"||e.type==="hiu")&&e.dirx<0)ctx.scale(-1,1);
+    if(e.flash>0)ctx.globalAlpha=0.55;
+    const im=IMG[e.type],w=h*im.naturalWidth/im.naturalHeight;
+    ctx.drawImage(im,-w/2,-h/2,w,h);
+    ctx.restore();
+    const bw=r*1.7,pct=Math.max(e.hp/e.maxhp,0);
+    ctx.fillStyle="rgba(0,0,0,0.55)";rr(x-bw/2,y-r-20,bw,8,4);ctx.fill();
+    ctx.fillStyle=pct>0.45?"#5fd35f":(pct>0.2?"#ffb36b":"#ff6b6b");
+    if(pct>0){rr(x-bw/2,y-r-20,bw*pct,8,4);ctx.fill();}
+    return;
+  }
+  const flash=e.flash>0;
+  ctx.save();ctx.translate(x,y);
+  if(e.type==="ular"){
+    for(let i=4;i>=0;i--){
+      const ox=-i*r*0.42,oy=Math.sin(S.time*7+e.wob-i*0.9)*r*0.22;
+      ctx.fillStyle=flash?"#ffffff":(i%2?"#2fa8c9":"#57c7e3");
+      ctx.beginPath();ctx.arc(ox,oy,r*(0.62-i*0.07),0,6.29);ctx.fill();
+    }
+    ctx.fillStyle="#123";ctx.beginPath();ctx.arc(r*0.18,-r*0.18,r*0.09,0,6.29);ctx.fill();
+    ctx.strokeStyle="#e0455a";ctx.lineWidth=3;ctx.beginPath();
+    ctx.moveTo(r*0.55,0);ctx.lineTo(r*0.85,0);ctx.stroke();
+  }else if(e.type==="kepiting"){
+    ctx.strokeStyle=flash?"#fff":"#c94f38";ctx.lineWidth=5;ctx.lineCap="round";
+    for(const sd of[-1,1])for(let i=0;i<3;i++){
+      ctx.beginPath();ctx.moveTo(sd*r*0.5,r*0.1+i*r*0.22);
+      ctx.lineTo(sd*r*1.05,r*0.35+i*r*0.25);ctx.stroke();
+    }
+    ctx.fillStyle=flash?"#ffffff":"#e0654a";
+    ctx.beginPath();ctx.ellipse(0,0,r*0.85,r*0.62,0,0,6.29);ctx.fill();
+    for(const sd of[-1,1]){ctx.beginPath();ctx.arc(sd*r*0.95,-r*0.55,r*0.34,0,6.29);ctx.fill();}
+    ctx.fillStyle="#fff";
+    ctx.beginPath();ctx.arc(-r*0.25,-r*0.35,r*0.16,0,6.29);ctx.fill();
+    ctx.beginPath();ctx.arc(r*0.25,-r*0.35,r*0.16,0,6.29);ctx.fill();
+    ctx.fillStyle="#123";
+    ctx.beginPath();ctx.arc(-r*0.25,-r*0.35,r*0.08,0,6.29);ctx.fill();
+    ctx.beginPath();ctx.arc(r*0.25,-r*0.35,r*0.08,0,6.29);ctx.fill();
+  }else if(e.type==="hiu"){
+    ctx.fillStyle=flash?"#ffffff":"#7d93a8";
+    ctx.beginPath();ctx.ellipse(0,0,r*1.05,r*0.55,0,0,6.29);ctx.fill();
+    ctx.beginPath();ctx.moveTo(-r*0.1,-r*0.4);ctx.lineTo(r*0.25,-r*1.05);ctx.lineTo(r*0.55,-r*0.35);ctx.closePath();ctx.fill();
+    ctx.beginPath();ctx.moveTo(-r*1.0,0);ctx.lineTo(-r*1.45,-r*0.55);ctx.lineTo(-r*1.45,r*0.55);ctx.closePath();ctx.fill();
+    ctx.fillStyle="#eef4f9";ctx.beginPath();ctx.ellipse(r*0.25,r*0.22,r*0.7,r*0.32,0,0,6.29);ctx.fill();
+    ctx.fillStyle="#123";ctx.beginPath();ctx.arc(r*0.62,-r*0.12,r*0.09,0,6.29);ctx.fill();
+    ctx.fillStyle="#fff";
+    for(let i=0;i<4;i++){ctx.beginPath();const tx=r*0.45+i*r*0.16;
+      ctx.moveTo(tx,r*0.28);ctx.lineTo(tx+r*0.08,r*0.48);ctx.lineTo(tx+r*0.16,r*0.28);ctx.fill();}
+  }else{ // kraken
+    ctx.strokeStyle=flash?"#fff":"#8e6cc9";ctx.lineWidth=r*0.30;ctx.lineCap="round";
+    for(let i=0;i<5;i++){
+      const a=-0.6+i*0.55+Math.sin(S.time*4+i)*0.15;
+      ctx.beginPath();ctx.moveTo(Math.cos(a)*r*0.4,r*0.3);
+      ctx.quadraticCurveTo(Math.cos(a)*r*1.1,r*0.75,Math.cos(a)*r*1.25,r*0.25);ctx.stroke();
+    }
+    ctx.fillStyle=flash?"#ffffff":"#a884dd";
+    ctx.beginPath();ctx.ellipse(0,-r*0.15,r*0.85,r*0.95,0,0,6.29);ctx.fill();
+    ctx.fillStyle="#fff";
+    ctx.beginPath();ctx.arc(-r*0.32,-r*0.25,r*0.22,0,6.29);ctx.fill();
+    ctx.beginPath();ctx.arc(r*0.32,-r*0.25,r*0.22,0,6.29);ctx.fill();
+    ctx.fillStyle="#2a1545";
+    ctx.beginPath();ctx.arc(-r*0.32,-r*0.25,r*0.11,0,6.29);ctx.fill();
+    ctx.beginPath();ctx.arc(r*0.32,-r*0.25,r*0.11,0,6.29);ctx.fill();
+  }
+  ctx.restore();
+  // HP bar
+  const bw=r*1.7,pct=Math.max(e.hp/e.maxhp,0);
+  ctx.fillStyle="rgba(0,0,0,0.55)";rr(x-bw/2,y-r-16,bw,8,4);ctx.fill();
+  ctx.fillStyle=pct>0.45?"#5fd35f":(pct>0.2?"#ffb36b":"#ff6b6b");
+  if(pct>0){rr(x-bw/2,y-r-16,bw*pct,8,4);ctx.fill();}
+}
+function tileXY(c,r){return[BX+c*TILE,BY+r*TILE];}
+const UNIT_INFO={
+ sword:{tipe:"(Tunggal)",desc:"Tebasan cepat jarak dekat."},
+ axe:{tipe:"(Area)",desc:"Kapak berat, kerusakan menyebar."},
+ spear:{tipe:"(Tembus)",desc:"Tombak jarak sedang, stabil."},
+ bow:{tipe:"(Jarak Jauh)",desc:"Panah terjauh, baris belakang."},
+ hero:{tipe:"(Hero)",desc:"Bisa dipindah, skill BADAI."},
+ apple:{tipe:"(Ekonomi)",desc:"Gold tiap 6 detik, merge lebih banyak."},
+ shovel:{tipe:"(Alat)",desc:"Buka petak bertanda +."},
+ hero_petir:{tipe:"(Hero)",desc:"Petir menyambar area sekitar target."},
+ hero_bulan:{tipe:"(Hero)",desc:"Panah bulan terjauh, sangat cepat."},
+ hero_laut:{tipe:"(Hero)",desc:"Ombak area + memperlambat musuh."},
+ tok_mahkota:{tipe:"(Token)",desc:"Mahkota + Petir = Dewa Petir."},
+ tok_petir:{tipe:"(Token)",desc:"Petir + Mahkota = Dewa Petir."},
+ tok_bulan:{tipe:"(Token)",desc:"Bulan + Tanduk = Dewi Bulan."},
+ tok_tanduk:{tipe:"(Token)",desc:"Tanduk + Bulan = Dewi Bulan."},
+ tok_trisula:{tipe:"(Token)",desc:"Trisula + Ombak = Raja Laut."},
+ tok_ombak:{tipe:"(Token)",desc:"Ombak + Trisula = Raja Laut."},
+};
+function drawInfoCard(){
+  let u=null;
+  if(S.selTile)u=S.grid[key(S.selTile[0],S.selTile[1])];
+  else if(S.selBench>=0)u=S.bench[S.selBench];
+  if(!u)return;
+  const st=WEAPONS[u.type],info=UNIT_INFO[u.type];
+  const x=36,y=150,w=648,h=126;
+  ctx.fillStyle="rgba(20,16,20,0.35)";rr(x+5,y+7,w,h,20);ctx.fill();
+  ctx.fillStyle="rgba(43,35,42,0.96)";rr(x,y,w,h,20);ctx.fill();
+  ctx.strokeStyle="#c9a86a";ctx.lineWidth=4;rr(x,y,w,h,20);ctx.stroke();
+  ctx.strokeStyle="rgba(255,215,106,0.35)";ctx.lineWidth=2;rr(x+8,y+8,w-16,h-16,15);ctx.stroke();
+  ctx.fillStyle="#f3ead8";rr(x+16,y+14,104,98,12);ctx.fill();
+  ctx.strokeStyle="#8a6f45";ctx.lineWidth=3;rr(x+16,y+14,104,98,12);ctx.stroke();
+  drawChar(unitImg(u),x+68,y+58,84);
+  txt(info.tipe,x+68,y+105,15,"#5a4632");
+  ctx.textAlign="left";ctx.textBaseline="middle";
+  ctx.fillStyle="#ffffff";ctx.font="bold 34px sans-serif";
+  ctx.fillText(st.name,x+140,y+34);
+  ctx.textAlign="right";
+  ctx.fillStyle="#ffffff";ctx.font="bold 30px sans-serif";
+  ctx.fillText("Lv."+u.lv,x+w-112,y+34);
+  ctx.fillStyle="#ffd76a";ctx.font="bold 20px sans-serif";
+  ctx.fillText(isHeroType(u.type)||isToken(u.type)?"Tetap":"Max Lv.5",x+w-20,y+34);
+  ctx.strokeStyle="rgba(255,255,255,0.35)";ctx.lineWidth=2;
+  ctx.beginPath();ctx.moveTo(x+140,y+58);ctx.lineTo(x+w-20,y+58);ctx.stroke();
+  const atk=st.dmg>0?(st.dmg*Math.pow(2,u.lv-1)).toFixed(0):"—";
+  const as=st.dmg>0?(1/st.rate).toFixed(2):"—";
+  const jarak=st.range>0?st.range.toFixed(1):"—";
+  ctx.textAlign="left";ctx.font="bold 25px sans-serif";ctx.fillStyle="#dfe7ee";
+  ctx.fillText("ATK: "+atk,x+140,y+82);
+  ctx.fillText("AS: "+as,x+300,y+82);
+  ctx.fillText("Jarak: "+jarak,x+448,y+82);
+  ctx.font="21px sans-serif";ctx.fillStyle="#f3ead8";
+  ctx.fillText(info.desc,x+140,y+110);
+  ctx.textAlign="center";
+}
+function drawCollection(){
+  overlay();
+  const x=46,y=196,w=628,h=800;
+  ctx.fillStyle="#f7efdc";rr(x,y,w,h,22);ctx.fill();
+  ctx.strokeStyle="#8a6f45";ctx.lineWidth=5;rr(x,y,w,h,22);ctx.stroke();
+  txt("📖 Koleksi Hero",W/2,y+52,42,"#5a4632");
+  txt("Gabungkan 2 token pasangan untuk memanggil Hero!",W/2,y+94,22,"#7a6248");
+  const owned=heroOwned();
+  const recipes=[["tok_mahkota","tok_petir","hero_petir","Petir area"],
+                 ["tok_bulan","tok_tanduk","hero_bulan","Panah cepat"],
+                 ["tok_trisula","tok_ombak","hero_laut","Ombak + lambat"]];
+  recipes.forEach(([a,b,hero,skill],i)=>{
+    const ry=y+128+i*176;
+    ctx.fillStyle="#fffaf0";rr(x+26,ry,w-52,158,16);ctx.fill();
+    ctx.strokeStyle="#c9a86a";ctx.lineWidth=3;rr(x+26,ry,w-52,158,16);ctx.stroke();
+    drawChar(a,x+92,ry+72,104);txt("+",x+168,ry+72,40,"#5a4632");
+    drawChar(b,x+244,ry+72,104);txt("=",x+320,ry+72,40,"#5a4632");
+    const got=owned.includes(hero)||hasUnitType(hero);
+    if(got)drawChar(hero,x+404,ry+74,132);
+    else{ctx.globalAlpha=0.25;drawChar(hero,x+404,ry+74,132);ctx.globalAlpha=1;
+      txt("???",x+430,ry+74,40,"#5a4632");}
+    ctx.textAlign="left";ctx.fillStyle="#5a4632";ctx.font="bold 27px sans-serif";
+    ctx.fillText(got?WEAPONS[hero].name:"???",x+474,ry+52);
+    ctx.font="22px sans-serif";ctx.fillStyle="#7a6248";
+    const desc=skill.split(" ");
+    let line="",ly=ry+88;
+    for(const wd of desc){
+      if((line+" "+wd).trim().length>11&&line){ctx.fillText(line,x+474,ly);ly+=28;line=wd;}
+      else line=(line+" "+wd).trim();
+    }
+    if(line)ctx.fillText(line,x+474,ly);
+    ctx.textAlign="center";
+    if(got)txt("✔",x+w-52,ry+30,30,"#3fae4a");
+  });
+  txt("Peluang RECRUIT: Pasukan 58% • Token Hero 18%",W/2,y+692,25,"#5a4632");
+  txt("Apel Emas 12% • Sekop 12%",W/2,y+728,25,"#5a4632");
+  // tombol tutup
+  ctx.fillStyle="#f3ead8";ctx.beginPath();ctx.arc(x+w-6,y-6,36,0,6.29);ctx.fill();
+  ctx.strokeStyle="#8a6f45";ctx.lineWidth=4;ctx.stroke();
+  txt("✕",x+w-6,y-4,36,"#5a4632");
+}
+function draw(){
+  // latar laut berkabut
+  const g=ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,S.bg||"#8fa3ab");g.addColorStop(0.5,"#6e868f");g.addColorStop(1,"#54707c");
+  ctx.fillStyle=g;ctx.fillRect(-offX/scale,-offY/scale,W+2*offX/scale,H+2*offY/scale);
+  ctx.strokeStyle="rgba(255,255,255,0.13)";ctx.lineWidth=3;
+  for(let i=0;i<7;i++){
+    ctx.beginPath();
+    for(let x=0;x<=W;x+=24)ctx.lineTo(x,1130+i*24+Math.sin(x*0.02+S.time*1.4+i)*5);
+    ctx.stroke();
+  }
+  // HUD
+  if(!drawImg("pause",56,52,72,72)){
+    ctx.fillStyle="#e8dcc0";ctx.beginPath();ctx.arc(56,52,34,0,6.29);ctx.fill();
+    ctx.strokeStyle="#5a4632";ctx.lineWidth=4;ctx.stroke();
+    ctx.fillStyle="#3a2c18";ctx.fillRect(44,36,9,32);ctx.fillRect(60,36,9,32);
+  }
+  // gold
+  ctx.fillStyle="#4a3721";rr(104,26,132,52,10);ctx.fill();
+  if(!drawImg("gold",130,52,46,46)){
+    ctx.fillStyle="#f2c14e";ctx.beginPath();
+    ctx.moveTo(128,38);ctx.lineTo(150,48);ctx.lineTo(144,70);ctx.lineTo(118,68);ctx.lineTo(112,50);ctx.closePath();ctx.fill();
+  }
+  txt(String(S.gold),196,53,34,"#ffd76a");
+  txt(S.mapName||"SELAT MAUT",W/2,34,28,"#23404a");
+  // banner wave
+  if(!drawImgBox("banner",W/2-150,46,300,68)){
+    ctx.fillStyle="#5a4632";rr(W/2-130,52,260,56,10);ctx.fill();
+  }
+  drawImg("laurel",W/2-138,80,42,42);drawImg("laurel",W/2+138,80,42,42);
+  txt("Wave "+S.wave+(S.gameMode==="quest"?"/"+S.maxWave:""),W/2,81,38,"#ffffff");
+  // tombol kecepatan
+  ctx.fillStyle="#e8dcc0";ctx.beginPath();ctx.arc(W-56,52,34,0,6.29);ctx.fill();
+  ctx.strokeStyle="#5a4632";ctx.lineWidth=4;ctx.stroke();
+  txt(S.speed+"x",W-56,53,28,"#3a2c18");
+  // tombol auto wave
+  ctx.fillStyle=S.autoWave?"#2e8b6e":"rgba(61,71,80,0.85)";
+  rr(24,92,168,46,23);ctx.fill();
+  ctx.strokeStyle="#5a4632";ctx.lineWidth=3;rr(24,92,168,46,23);ctx.stroke();
+  txt(S.autoWave?"▶ AUTO: ON":"▶ AUTO: OFF",108,116,24,"#ffffff");
+  // nyawa di atas raja digambar di papan; info musuh tersisa
+  if(S.waveActive)txt("Musuh tersisa: "+(S.queue.length+S.enemies.length),W/2,128,24,"#ffffff");
+
+  // papan
+  for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
+    const ch=MAP[r][c],[x,y]=tileXY(c,r);
+    if(ch==="M"){
+      if(drawImgBox("tile_rock",x,y,TILE,TILE)&&drawImg("mountain",x+TILE/2,y+TILE/2+4,TILE+16))continue;
+      ctx.fillStyle="#46525c";ctx.fillRect(x,y,TILE,TILE);
+      ctx.fillStyle="#5d6d78";
+      ctx.beginPath();ctx.moveTo(x+4,y+TILE-6);ctx.lineTo(x+TILE/2,y+12);ctx.lineTo(x+TILE-4,y+TILE-6);ctx.closePath();ctx.fill();
+      ctx.fillStyle="#eef4f9";
+      ctx.beginPath();ctx.moveTo(x+TILE/2-11,y+30);ctx.lineTo(x+TILE/2,y+12);ctx.lineTo(x+TILE/2+11,y+30);
+      ctx.lineTo(x+TILE/2+4,y+24);ctx.lineTo(x+TILE/2,y+31);ctx.lineTo(x+TILE/2-5,y+24);ctx.closePath();ctx.fill();
+      continue;
+    }
+    const tileImg=ch==="#"?"tile_rock":(ch==="B"?"tile_build":"tile_path");
+    if(!drawImgBox(tileImg,x,y,TILE,TILE)){
+      ctx.fillStyle=ch==="#"?"#3d4750":(ch==="B"?"#dfe9e4":"#e6e2d5");
+      ctx.fillRect(x,y,TILE,TILE);
+    }
+    ctx.strokeStyle="rgba(40,50,58,0.45)";ctx.lineWidth=2;ctx.strokeRect(x+1,y+1,TILE-2,TILE-2);
+    if(S.locked&&S.locked[key(c,r)]){
+      ctx.fillStyle="rgba(70,80,90,0.72)";ctx.fillRect(x+2,y+2,TILE-4,TILE-4);
+      const shovelSel=S.selBench>=0&&S.bench[S.selBench]&&S.bench[S.selBench].type==="shovel";
+      txt("+",x+TILE/2,y+TILE/2,44,shovelSel?"#ffd76a":"rgba(255,255,255,0.75)");
+    }
+    if(c===CAVE_POS[0]&&r===0)drawImg("cave",x+TILE/2,y+TILE/2,TILE+10,TILE+10);
+    if(c===0&&r===0)drawImg("flag",x+TILE/2,y+TILE/2-4,TILE+14);
+    if(ch==="#")
+      drawImg("mountain",x+TILE/2,y+TILE/2+4,TILE+14);
+    if(ch==="P"){
+      const cx=x+TILE/2,cy=y+TILE/2;
+      if(drawImgBox("portal",x+2,y+2,TILE-4,TILE-4)){
+        ctx.strokeStyle="rgba(191,233,247,0.8)";ctx.lineWidth=3;
+        ctx.beginPath();ctx.arc(cx,cy,30,S.time*2.4,S.time*2.4+3.6);ctx.stroke();
+        continue;
+      }
+      ctx.fillStyle="#2b7ea6";ctx.beginPath();ctx.arc(cx,cy,32,0,6.29);ctx.fill();
+      ctx.strokeStyle="#bfe9f7";ctx.lineWidth=4;
+      for(let i=0;i<3;i++){ctx.beginPath();
+        ctx.arc(cx,cy,10+i*9,S.time*2.4+i*2.1,S.time*2.4+i*2.1+3.6);ctx.stroke();}
+    }
+  }
+  // jangkauan senjata terpilih
+  const selU=S.selTile?S.grid[key(S.selTile[0],S.selTile[1])]:null;
+  if(selU){
+    const[c,r]=S.selTile,[x,y]=tileXY(c,r);
+    ctx.fillStyle="rgba(255,215,106,0.20)";
+    ctx.beginPath();ctx.arc(x+TILE/2,y+TILE/2,(WEAPONS[selU.type].range+(selU.lv-1)*0.08)*TILE,0,6.29);ctx.fill();
+    ctx.strokeStyle="#ffd76a";ctx.lineWidth=4;ctx.strokeRect(x+3,y+3,TILE-6,TILE-6);
+  }
+  if(S.selBench>=0&&S.bench[S.selBench]){
+    ctx.strokeStyle="rgba(255,215,106,0.85)";ctx.lineWidth=3;ctx.setLineDash([8,7]);
+    for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++)
+      if(MAP[r][c]==="B"){const[x,y]=tileXY(c,r);ctx.strokeRect(x+4,y+4,TILE-8,TILE-8);}
+    ctx.setLineDash([]);
+  }
+  // lingkaran jarak serangan unit terpilih (seperti di video)
+  if(S.selTile){
+    const su=S.grid[key(S.selTile[0],S.selTile[1])];
+    if(su&&WEAPONS[su.type].range>0){
+      const cx=BX+S.selTile[0]*TILE+TILE/2,cy=BY+S.selTile[1]*TILE+TILE/2;
+      const rad=WEAPONS[su.type].range*TILE;
+      ctx.fillStyle="rgba(255,255,255,0.20)";
+      ctx.beginPath();ctx.arc(cx,cy,rad,0,6.29);ctx.fill();
+      ctx.strokeStyle="rgba(255,255,255,0.65)";ctx.lineWidth=3;
+      ctx.beginPath();ctx.arc(cx,cy,rad,0,6.29);ctx.stroke();
+    }
+  }
+  // unit di papan
+  const pairCount={};
+  const countPair=u=>{if(u&&(TYPES.includes(u.type)||u.type==="apple")&&u.lv<5)pairCount[u.type+u.lv]=(pairCount[u.type+u.lv]||0)+1;};
+  Object.values(S.grid).forEach(countPair);S.bench.forEach(countPair);
+  for(const k in S.grid){
+    const u=S.grid[k],[c,r]=k.split(",").map(Number),[x,y]=tileXY(c,r);
+    ctx.fillStyle=WEAPONS[u.type].tint;rr(x+5,y+5,TILE-10,TILE-10,10);ctx.fill();
+    ctx.strokeStyle=u.type==="hero"?"#a855c9":"rgba(90,70,50,0.5)";ctx.lineWidth=u.type==="hero"?4:2;ctx.stroke();
+    if(isHeroType(u.type)){if(!drawChar(u.type,x+TILE/2,y+TILE/2-2,84))drawHero(x+TILE/2,y+TILE/2,58);}
+    else if(u.type==="apple"||u.type==="shovel"||isToken(u.type)){
+      drawChar(u.type,x+TILE/2,y+TILE/2,isToken(u.type)?78:80);
+      ctx.fillStyle="#3a2c18";ctx.beginPath();ctx.arc(x+TILE-14,y+14,14,0,6.29);ctx.fill();
+      txt(String(u.lv),x+TILE-14,y+15,20,"#ffd76a");
+    }
+    else if(drawChar("troop_"+u.type,x+TILE/2,y+TILE/2-2,84*(1+(u.anim>0?u.anim*0.9:0)))){
+      ctx.fillStyle="#3a2c18";ctx.beginPath();ctx.arc(x+TILE-14,y+14,14,0,6.29);ctx.fill();
+      txt(String(u.lv),x+TILE-14,y+15,20,"#ffd76a");
+    }else drawWeaponIcon(u.type,x+TILE/2,y+TILE/2,58,u.lv);
+    if(pairCount[u.type+u.lv]>1)txt("⬆",x+TILE-16,y+TILE-16,26,"#3fae4a");
+  }
+  // raja + hati
+  {const[x,y]=tileXY(KING_POS[0],KING_POS[1]);
+   if(!drawChar("king",x+TILE/2,y+TILE/2-2,84))drawKing(x+TILE/2,y+TILE/2+6,58);
+   for(let i=0;i<3;i++){
+     if(i<S.lives&&drawImg("heart",x+16+i*27,y-10,26,26))continue;
+     txt(i<S.lives?"❤️":"🖤",x+16+i*27,y-10,22,"#fff");
+   }}
+  // musuh & proyektil
+  [...S.enemies].sort((a,b)=>a.y-b.y).forEach(drawEnemy);
+  for(const p of S.projs){
+    const x=BX+(p.x+0.5)*TILE,y=BY+(p.y+0.5)*TILE;
+    ctx.save();ctx.translate(x,y);ctx.rotate(S.time*16);
+    const pimg=p.type==="bow"?"spear":(p.type==="hero"?"spear":p.type);
+    if(imgOK(pimg)){const im=IMG[pimg];ctx.drawImage(im,-27,-27,54,54*im.naturalHeight/im.naturalWidth);}
+    else{ctx.strokeStyle="#ffffff";ctx.lineWidth=5;ctx.lineCap="round";
+      ctx.beginPath();ctx.moveTo(-11,0);ctx.lineTo(11,0);ctx.stroke();}
+    ctx.restore();
+  }
+  for(const p of S.parts){
+    ctx.globalAlpha=1-p.t/0.6;ctx.fillStyle=p.color;
+    ctx.beginPath();ctx.arc(p.x,p.y,5,0,6.29);ctx.fill();ctx.globalAlpha=1;
+  }
+  for(const f of S.fx){
+    const pr=f.t/f.dur;
+    ctx.globalAlpha=pr<0.6?1:1-(pr-0.6)/0.4;
+    drawImg(f.name,f.x,f.y,f.size*(0.7+pr*0.55));
+    ctx.globalAlpha=1;
+  }
+  for(const f of S.floaters)txt(f.txt,f.x,f.y,26,f.color);
+
+  // tombol skill badai
+  const skx=78,sky=1126;
+  if(drawImg("skill",skx,sky,96,96)){
+    if(S.skillCd>0){
+      ctx.fillStyle="rgba(40,50,58,0.62)";ctx.beginPath();ctx.arc(skx,sky,44,0,6.29);ctx.fill();
+      txt(Math.ceil(S.skillCd)+"d",skx,sky,30,"#ffffff");
+    }else txt("BADAI",skx,sky-56,20,"#ffd76a");
+  }else{
+    ctx.fillStyle=S.skillCd>0?"rgba(70,80,90,0.85)":"#f2c14e";
+    ctx.beginPath();ctx.arc(skx,sky,42,0,6.29);ctx.fill();
+    txt("⚡",skx,sky-8,40,"#fff");
+    txt(S.skillCd>0?Math.ceil(S.skillCd)+"d":"BADAI",skx,sky+24,19,S.skillCd>0?"#dfe7ee":"#5a3c00");
+  }
+
+  drawInfoCard();
+  // bangku + perahu
+  
+  for(let i=0;i<5;i++){
+    const x=150+i*106,y=1088;
+    ctx.fillStyle="#f2ead8";rr(x,y,96,88,10);ctx.fill();
+    ctx.strokeStyle=S.selBench===i?"#ffd76a":"#5a4632";ctx.lineWidth=S.selBench===i?6:3;ctx.stroke();
+    const u=S.bench[i];
+    if(u){
+      if(drawChar(unitImg(u),x+48,y+32,58)){
+        ctx.fillStyle="#3a2c18";ctx.beginPath();ctx.arc(x+82,y+14,13,0,6.29);ctx.fill();
+        txt(String(u.lv),x+82,y+15,18,"#ffd76a");
+      }else drawWeaponIcon(u.type,x+48,y+40,52,u.lv);
+      txt(WEAPONS[u.type].name,x+48,y+79,17,"#5a4632");
+      if(pairCount[u.type+u.lv]>1)txt("⬆",x+82,y+62,24,"#3fae4a");
+    }
+  }
+  // tombol wave & recruit
+  const canWave=!S.waveActive&&S.mode==="play";
+  if(!drawImgBox("btn_green",24,1186,300,80)){
+    ctx.fillStyle=canWave?"#2e8b6e":"#6e7a80";rr(24,1192,300,68,14);ctx.fill();
+  }
+  if(!canWave){ctx.fillStyle="rgba(60,70,78,0.55)";rr(24,1186,300,80,16);ctx.fill();}
+  txt(S.waveActive?"WAVE BERJALAN…":(S.autoWave&&Object.keys(S.grid).length>0?"AUTO WAVE "+Math.ceil(S.autoT)+"...":"▶ MULAI WAVE "+S.wave),174,1227,27,"#ffffff");
+  const cost=recruitCost(),canRec=S.gold>=cost&&S.bench.includes(null);
+  if(!drawImgBox("btn_red",348,1186,348,80)){
+    ctx.fillStyle=canRec?"#c23b2e":"#8a5a52";rr(348,1192,348,68,14);ctx.fill();
+  }
+  {const fill=Math.min(S.gold/cost,1);
+   if(fill<1){ctx.save();rr(348,1186,348,80,16);ctx.clip();
+     ctx.fillStyle="rgba(90,100,108,0.78)";
+     ctx.fillRect(348+348*fill,1186,348*(1-fill),80);ctx.restore();}}
+  txt("RECRUIT",472,1227,32,"#ffffff");
+  drawImg("gold",582,1227,38,38);
+  txt(String(cost),624,1227,32,"#ffffff");
+
+  // tombol jual saat unit papan terpilih (bukan hero)
+  if(selU&&!isHeroType(selU.type)){
+    ctx.fillStyle="#c23b2e";rr(24,BY+5*TILE-52,150,52,12);ctx.fill();
+    txt("JUAL +"+(4*selU.lv),99,BY+5*TILE-25,25,"#ffffff");
+  }
+  if(S.toastT>0&&S.mode==="play"){
+    ctx.fillStyle="rgba(35,45,52,0.88)";
+    const tw=Math.min(660,ctx.measureText(S.toast).width+180);
+    rr(W/2-tw/2,588,tw,44,22);ctx.fill();
+    txt(S.toast,W/2,611,24,"#ffe9a8");
+  }
+  if(drag&&drag.moved&&(drag.bench>=0||drag.tile)){
+    const u=drag.bench>=0?S.bench[drag.bench]:S.grid[key(drag.tile[0],drag.tile[1])];
+    if(u){
+      ctx.globalAlpha=0.85;
+      if(!drawChar(unitImg(u),drag.cx,drag.cy-30,84))txt("⬆",drag.cx,drag.cy-30,40,"#ffd76a");
+      ctx.globalAlpha=1;
+    }
+  }
+  // tombol buku koleksi hero (di samping tombol 1x)
+  if(S.mode==="play"){
+    ctx.fillStyle="#f3ead8";ctx.beginPath();ctx.arc(588,52,32,0,6.29);ctx.fill();
+    ctx.strokeStyle="#5a4632";ctx.lineWidth=4;ctx.stroke();
+    txt("📖",588,54,32,"#5a4632");
+  }
+  if(S.showCollection)drawCollection();
+  if(S.mode==="menu")drawMenu();
+  if(S.mode==="levels")drawLevels();
+  if(S.mode==="pause")drawPause();
+  if(S.mode==="over")drawEnd(false);
+  if(S.mode==="win")drawEnd(true);
+}
+function overlay(){ctx.fillStyle="rgba(25,38,46,0.82)";ctx.fillRect(0,0,W,H);}
+function bigBtn(x,y,w,h,label,color){
+  ctx.fillStyle=color;rr(x,y,w,h,16);ctx.fill();
+  ctx.strokeStyle="rgba(0,0,0,0.4)";ctx.lineWidth=3;ctx.stroke();
+  txt(label,x+w/2,y+h/2,32,"#ffffff");
+}
+function drawMenu(){
+  overlay();
+  if(!drawImg("logo",W/2,330,540,485)){
+    drawChar("king",92,318,132);drawChar("hero",W-92,318,132);
+    txt("⚓ PENJAGA SELAT",W/2,300,50,"#ffd76a");
+  }
+  txt("Ular laut menyerbu lewat Selat Maut!",W/2,620,29,"#ffffff");
+  const qp=questProgress();
+  bigBtn(W/2-230,700,460,84,"🗺️  QUEST — 50 MAP","#2e8b6e");
+  txt("Level terbuka: "+qp.unlocked+" / 50",W/2,812,23,"#bfe9f7");
+  bigBtn(W/2-230,840,460,84,"♾️  ENDLESS","#5a7a8c");
+  // tombol info ⓘ pojok kanan atas
+  ctx.fillStyle="#f3ead8";ctx.beginPath();ctx.arc(664,64,34,0,6.29);ctx.fill();
+  ctx.strokeStyle="#5a4632";ctx.lineWidth=4;ctx.stroke();
+  txt("i",664,66,40,"#5a4632");
+  if(S.showInfo)drawInfo();
+}
+function drawInfo(){
+  overlay();
+  const x=56,y=270,w=608,h=640;
+  ctx.fillStyle="#f7efdc";rr(x,y,w,h,22);ctx.fill();
+  ctx.strokeStyle="#8a6f45";ctx.lineWidth=5;rr(x,y,w,h,22);ctx.stroke();
+  txt("ⓘ Cara Main",W/2,y+56,40,"#5a4632");
+  const lines=[
+    "1. RECRUIT pasukan pakai gold.",
+    "2. Seret pasukan ke petak biru.",
+    "3. Gabung 2 pasukan sama = naik level!",
+    "4. Musuh keluar dari gua di atas,",
+    "    berjalan turun menuju Raja.",
+    "5. Jaga Raja (3 ❤️) sampai wave terakhir.",
+    "🍎 Apel Emas = gold berkala.",
+    "⛏️ Sekop = seret ke petak bertanda +.",
+    "⚡ BADAI = petir ke semua musuh.",
+    "📖 Token + pasangan = Hero!",
+    "▶ AUTO = wave mulai sendiri.",
+    "Klik unit = info. Pindah/gabung = seret.",
+  ];
+  lines.forEach((l,i)=>txt(l,W/2,y+128+i*42,26,"#4a3a28"));
+  ctx.fillStyle="#f3ead8";ctx.beginPath();ctx.arc(x+w-6,y-6,36,0,6.29);ctx.fill();
+  ctx.strokeStyle="#8a6f45";ctx.lineWidth=4;ctx.stroke();
+  txt("✕",x+w-6,y-4,36,"#5a4632");
+}
+function drawLevels(){
+  overlay();
+  txt("🗺️ QUEST — PILIH LEVEL",W/2,84,40,"#ffd76a");
+  const qp=questProgress();
+  txt("⭐ total: "+Object.values(qp.stars).reduce((a,b)=>a+b,0)+" / 150",W/2,128,25,"#bfe9f7");
+  bigBtn(24,112,120,52,"◀ Menu","#5a7a8c");
+  for(let lv=1;lv<=50;lv++){
+    const col=(lv-1)%5,row=Math.floor((lv-1)/5);
+    const bx=56+col*124,by=196+row*88;
+    const zone=Math.floor((lv-1)/10);
+    const cols=["#2e8b6e","#2e7a8b","#5a7ab5","#b56a3a","#6a4a9e"];
+    ctx.fillStyle=lv<=qp.unlocked?cols[zone]:"#3d4750";
+    rr(bx,by,108,76,14);ctx.fill();
+    ctx.strokeStyle="rgba(255,255,255,0.35)";ctx.lineWidth=2;rr(bx,by,108,76,14);ctx.stroke();
+    if(lv<=qp.unlocked){
+      txt(String(lv),bx+54,by+28,32,"#ffffff");
+      const st=qp.stars[lv]||0;
+      txt("★★★".slice(0,st)+"☆☆☆".slice(0,3-st),bx+54,by+58,20,"#ffd76a");
+    }else txt("🔒",bx+54,by+38,30,"#ffffff");
+  }
+  txt("Tiap 10 level ganti zona: Selat Maut → Teluk Karang →",W/2,1108,22,"#dfe7ee");
+  txt("Laut Es → Gunung Api → Jurang Naga",W/2,1140,22,"#dfe7ee");
+}
+function drawPause(){
+  overlay();txt("JEDA",W/2,380,56,"#ffd76a");
+  bigBtn(W/2-170,450,340,80,"▶  LANJUT","#2e8b6e");
+  bigBtn(W/2-170,550,340,80,S.muted?"🔇 SUARA: MATI":"🔊 SUARA: HIDUP","#5a7a8c");
+  bigBtn(W/2-170,650,340,80,"↻  ULANG DARI AWAL","#c23b2e");
+  bigBtn(W/2-170,750,340,80,"🏠  MENU UTAMA","#5a7a8c");
+}
+function drawEnd(win){
+  overlay();
+  const quest=S.gameMode==="quest";
+  txt(win?(quest?"🏆 LEVEL "+S.level+" SELESAI!":"🏆 SELAT AMAN!"):"💀 RAJA JATUH",
+      W/2,400,50,win?"#ffd76a":"#ff8a7a");
+  txt(win?(quest?"⭐".repeat(S.lives)+"☆".repeat(3-S.lives)+"  "+S.mapName
+               :"Kamu menahan 10 wave. Legenda Penjaga Selat!")
+         :"Bertahan sampai Wave "+S.wave,W/2,472,30,"#ffffff");
+  txt("Musuh dikalahkan: "+S.kills,W/2,528,28,"#dfe7ee");
+  if(win&&quest&&S.level<50)bigBtn(W/2-220,600,440,80,"▶  LEVEL "+(S.level+1),"#2e8b6e");
+  else if(win&&!quest)bigBtn(W/2-200,600,400,80,"▶  LANJUT ENDLESS","#2e8b6e");
+  bigBtn(W/2-170,win?700:600,340,80,"↻  MAIN LAGI","#c23b2e");
+  bigBtn(W/2-170,win?800:700,340,80,"🏠  MENU UTAMA","#5a7a8c");
+}
+// ---- sentuh ----
+function tapTile(c,r){
+  if(!VIA_DRAG){ // klik: hanya info/pilih, tidak memindah/menggabung
+    if(S.locked&&S.locked[key(c,r)])toast("Petak terkunci — seret Sekop ke sini untuk membuka.");
+    else if(S.grid[key(c,r)]){S.selTile=[c,r];S.selBench=-1;}
+    else S.selTile=null;
+    return;
+  }
+  if(S.locked&&S.locked[key(c,r)]){
+    const bu=S.selBench>=0?S.bench[S.selBench]:null;
+    if(bu&&bu.type==="shovel"){
+      delete S.locked[key(c,r)];S.bench[S.selBench]=null;S.selBench=-1;
+      addFx("fx_splash",c,r,100,0.5);toast("Petak baru terbuka!");beep(700,0.1,"triangle",0.06);
+    }else toast("Petak terkunci — buka pakai Sekop dari RECRUIT.");
+    return;
+  }
+  if(MAP[r][c]!=="B"){S.selTile=null;return;}
+  if(S.selBench>=0&&S.bench[S.selBench]&&S.bench[S.selBench].type==="shovel"){
+    toast("Sekop dipakai ke petak bertanda + ya.");return;
+  }
+  const k=key(c,r),occ=S.grid[k];
+  if(S.selBench>=0&&S.bench[S.selBench]){
+    const u=S.bench[S.selBench];
+    const heroFromBench=occ?recipeOf(u.type,occ.type):null;
+    if(heroFromBench){
+      if(hasUnitType(heroFromBench)){toast(WEAPONS[heroFromBench].name+" sudah ada di arena.");return;}
+      S.grid[k]={type:heroFromBench,lv:1,cd:0};S.bench[S.selBench]=null;S.selBench=-1;S.selTile=[c,r];
+      combineHero(heroFromBench,c,r);return;
+    }
+    if(!occ){S.grid[k]={type:u.type,lv:u.lv,cd:0};S.bench[S.selBench]=null;
+      S.selBench=-1;beep(540,0.07,"triangle",0.05);}
+    else if(occ.type===u.type&&occ.lv===u.lv&&occ.lv<5){
+      occ.lv++;S.bench[S.selBench]=null;S.selBench=-1;
+      burst(c,r,"#ffd76a",18);addFx("fx_coins",c,r,120,0.7);toast(WEAPONS[occ.type].name+" naik ke Lv"+occ.lv+"!");
+      beep(880,0.12,"triangle",0.07);
+    }else{
+      S.grid[k]={type:u.type,lv:u.lv,cd:0};S.bench[S.selBench]=occ;beep(440,0.07);
+    }
+    return;
+  }
+  if(S.selTile){
+    const[sc,sr]=S.selTile,sk=key(sc,sr),su=S.grid[sk];
+    if(sc===c&&sr===r){S.selTile=null;return;}
+    if(su){
+      const heroFromTile=occ?recipeOf(su.type,occ.type):null;
+      if(heroFromTile){
+        if(hasUnitType(heroFromTile)){toast(WEAPONS[heroFromTile].name+" sudah ada di arena.");return;}
+        S.grid[k]={type:heroFromTile,lv:1,cd:0};delete S.grid[sk];S.selTile=[c,r];
+        combineHero(heroFromTile,c,r);return;
+      }
+      if(!occ){S.grid[k]=su;delete S.grid[sk];S.selTile=[c,r];beep(500,0.06);}
+      else if(su.type!=="hero"&&occ.type===su.type&&occ.lv===su.lv&&occ.lv<5){
+        occ.lv++;delete S.grid[sk];S.selTile=[c,r];
+        burst(c,r,"#ffd76a",18);addFx("fx_coins",c,r,120,0.7);toast(WEAPONS[occ.type].name+" naik ke Lv"+occ.lv+"!");
+        beep(880,0.12,"triangle",0.07);
+      }else{
+        S.grid[k]=su;S.grid[sk]=occ;S.selTile=[c,r];beep(440,0.06);
+      }
+      return;
+    }
+  }
+  S.selTile=occ?[c,r]:null;
+  if(occ&&occ.type==="hero")toast("Ksatria bisa dipindah: seret atau ketuk petak lain.");
+}
+let drag=null, VIA_DRAG=false; // pindah/gabung WAJIB seret; klik hanya memilih/info
+function handleTap(x,y){
+  if(S.showCollection){
+    if(Math.hypot(x-668,y-190)<52||x<46||x>674||y<196||y>996)S.showCollection=false;
+    return;
+  }
+  if(S.mode==="play"&&Math.hypot(x-588,y-52)<38){S.showCollection=true;beep(660,0.08,"triangle",0.05);return;}
+  if(S.mode==="play"&&x>24&&x<192&&y>92&&y<138){
+    S.autoWave=!S.autoWave;S.autoT=3;
+    try{localStorage.setItem("ps_auto",S.autoWave?"1":"0");}catch(e){}
+    toast(S.autoWave?"Auto Wave ON — wave mulai sendiri.":"Auto Wave OFF.");
+    beep(660,0.08,"triangle",0.05);return;
+  }
+  if(S.mode==="menu"){
+    if(S.showInfo){S.showInfo=false;return;}
+    if(Math.hypot(x-664,y-64)<42){S.showInfo=true;beep(660,0.08,"triangle",0.05);return;}
+    if(x>W/2-230&&x<W/2+230&&y>700&&y<784){S.mode="levels";beep(660,0.1,"triangle",0.06);}
+    else if(x>W/2-230&&x<W/2+230&&y>840&&y<924){
+      const m=S.muted;newGame("endless",1);S.muted=m;S.mode="play";
+      toast("Mode Endless — recruit pasukan dulu!");beep(660,0.1,"triangle",0.06);}
+    return;
+  }
+  if(S.mode==="levels"){
+    if(x<150&&y>110&&y<170){S.mode="menu";return;}
+    const qp=questProgress();
+    for(let lv=1;lv<=50;lv++){
+      const col=(lv-1)%5,row=Math.floor((lv-1)/5);
+      const bx=56+col*124,by=196+row*88;
+      if(x>bx&&x<bx+108&&y>by&&y<by+76&&lv<=qp.unlocked){
+        const m=S.muted;newGame("quest",lv);S.muted=m;S.mode="play";
+        toast("Quest Level "+lv+" — "+S.mapName+" ("+S.maxWave+" wave)");
+        beep(660,0.1,"triangle",0.06);return;
+      }
+    }
+    return;
+  }
+  if(S.mode==="pause"){
+    if(x>W/2-170&&x<W/2+170){
+      if(y>450&&y<530)S.mode="play";
+      else if(y>550&&y<630)S.muted=!S.muted;
+      else if(y>650&&y<730){const m=S.muted,gm=S.gameMode,lv=S.level;
+        newGame(gm,lv);S.muted=m;S.mode="play";}
+      else if(y>750&&y<830){const m=S.muted;newGame("endless",1);S.muted=m;S.mode="menu";}
+    }
+    return;
+  }
+  if(S.mode==="over"||S.mode==="win"){
+    const win=S.mode==="win";
+    if(win&&S.gameMode==="quest"&&S.level<50&&x>W/2-220&&x<W/2+220&&y>600&&y<680){
+      const m=S.muted,lv=S.level+1;newGame("quest",lv);S.muted=m;S.mode="play";
+      toast("Quest Level "+lv+" — "+S.mapName);}
+    else if(win&&S.gameMode!=="quest"&&x>W/2-200&&x<W/2+200&&y>600&&y<680){
+      S.mode="play";toast("Mode Endless — wave makin ganas!");}
+    else if(x>W/2-170&&x<W/2+170&&y>(win?700:600)&&y<(win?780:680)){
+      const m=S.muted,gm=S.gameMode,lv=S.level;newGame(gm,lv);S.muted=m;S.mode="play";}
+    else if(x>W/2-170&&x<W/2+170&&y>(win?800:700)&&y<(win?880:780)){
+      const m=S.muted;newGame("endless",1);S.muted=m;S.mode="menu";}
+    return;
+  }
+  // mode play
+  if(Math.hypot(x-56,y-52)<40){S.mode="pause";return;}
+  if(Math.hypot(x-(W-56),y-52)<40){S.speed=S.speed===1?2:1;toast("Kecepatan "+S.speed+"x");return;}
+  if(Math.hypot(x-78,y-1126)<52){skill();return;}
+  const selU=S.selTile?S.grid[key(S.selTile[0],S.selTile[1])]:null;
+  if(selU&&!isHeroType(selU.type)&&x>24&&x<174&&y>BY+5*TILE-52&&y<BY+5*TILE){
+    S.gold+=4*selU.lv;delete S.grid[key(S.selTile[0],S.selTile[1])];
+    S.selTile=null;beep(720,0.08,"triangle",0.05);return;
+  }
+  if(y>1192&&y<1260){
+    if(x>24&&x<324)startWave();
+    else if(x>348&&x<696)recruit();
+    return;
+  }
+  if(y>1088&&y<1176&&x>=150){
+    const i=Math.floor((x-150)/106);
+    if(i>=0&&i<5&&!VIA_DRAG){
+      S.selBench=S.bench[i]?(S.selBench===i?-1:i):-1;
+      if(S.selBench>=0)S.selTile=null;
+      return;
+    }
+    if(i>=0&&i<5){
+      if(S.selBench>=0&&S.bench[S.selBench]&&S.bench[i]&&i!==S.selBench){
+        const heroBB=recipeOf(S.bench[S.selBench].type,S.bench[i].type);
+        if(heroBB){
+          if(hasUnitType(heroBB)){toast(WEAPONS[heroBB].name+" sudah ada di arena.");return;}
+          S.bench[i]={type:heroBB,lv:1};S.bench[S.selBench]=null;S.selBench=i;
+          combineHero(heroBB,3,5);return;
+        }
+      }
+      if(S.selTile){ // tukar unit papan ke bangku
+        const[sc,sr]=S.selTile,su=S.grid[key(sc,sr)];
+        if(su){
+          const bu0=S.bench[i];
+          const heroTB=bu0?recipeOf(su.type,bu0.type):null;
+          if(heroTB){
+            if(hasUnitType(heroTB)){toast(WEAPONS[heroTB].name+" sudah ada di arena.");return;}
+            S.bench[i]={type:heroTB,lv:1};delete S.grid[key(sc,sr)];S.selTile=null;S.selBench=i;
+            combineHero(heroTB,sc,sr);return;
+          }
+          const bu=S.bench[i];
+          if(!bu){S.bench[i]={type:su.type,lv:su.lv};delete S.grid[key(sc,sr)];S.selTile=null;}
+          else if(!isToken(su.type)&&!isHeroType(su.type)&&bu.type===su.type&&bu.lv===su.lv&&bu.lv<5){
+            bu.lv++;delete S.grid[key(sc,sr)];S.selTile=null;
+            toast(WEAPONS[bu.type].name+" naik ke Lv"+bu.lv+"!");beep(880,0.12,"triangle",0.07);
+          }else{S.bench[i]={type:su.type,lv:su.lv};S.grid[key(sc,sr)]={type:bu.type,lv:bu.lv,cd:0};S.selTile=null;}
+          return;
+        }
+      }
+      S.selBench=S.bench[i]?(S.selBench===i?-1:i):-1;
+      if(S.selBench>=0)S.selTile=null;
+    }
+    return;
+  }
+  const c=Math.floor((x-BX)/TILE),r=Math.floor((y-BY)/TILE);
+  if(c>=0&&c<COLS&&r>=0&&r<ROWS)tapTile(c,r);
+}
+function evXY(ev){return[(ev.clientX-offX)/scale,(ev.clientY-offY)/scale];}
+cv.addEventListener("pointerdown",ev=>{
+  const[x,y]=evXY(ev);drag={x,y,cx:x,cy:y,moved:false,bench:-1,tile:null};
+  if(S.mode!=="play")return;
+  if(y>1088&&y<1176&&x>=150){
+    const i=Math.floor((x-150)/106);
+    if(i>=0&&i<5&&S.bench[i])drag.bench=i;
+  }
+  const c=Math.floor((x-BX)/TILE),r=Math.floor((y-BY)/TILE);
+  if(c>=0&&c<COLS&&r>=0&&r<ROWS){
+    const u=S.grid[key(c,r)];
+    if(u)drag.tile=[c,r];
+  }
+});
+cv.addEventListener("pointermove",ev=>{
+  if(!drag)return;const[x,y]=evXY(ev);drag.cx=x;drag.cy=y;
+  if(Math.hypot(x-drag.x,y-drag.y)>26)drag.moved=true;
+});
+cv.addEventListener("pointerup",ev=>{
+  if(!drag)return;const[x,y]=evXY(ev);const d=drag;drag=null;
+  if(!d.moved||(d.bench<0&&!d.tile)){handleTap(x,y);return;}
+  // jatuhkan seretan
+  if(d.bench>=0){S.selBench=d.bench;S.selTile=null;}
+  else{S.selTile=d.tile;S.selBench=-1;}
+  VIA_DRAG=true;
+  if(y>1088&&y<1176&&x>=150)handleTap(x,y);
+  else{
+    const c=Math.floor((x-BX)/TILE),r=Math.floor((y-BY)/TILE);
+    if(c>=0&&c<COLS&&r>=0&&r<ROWS)tapTile(c,r);
+  }
+  VIA_DRAG=false;
+});
+// ---- loop ----
+let last=performance.now();
+function frame(now){
+  let dt=Math.min((now-last)/1000,0.05);last=now;
+  if(S.mode==="play")update(dt*S.speed);
+  else if(S.mode==="menu"){S.time+=dt;}
+  draw();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

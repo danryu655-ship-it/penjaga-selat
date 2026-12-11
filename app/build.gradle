@@ -1,0 +1,45 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.danryu.penjagaselat'
+    compileSdk 35
+    buildToolsVersion "35.0.0"
+
+    defaultConfig {
+        applicationId 'com.danryu.penjagaselat'
+        minSdk 24
+        targetSdk 35
+        versionCode 17
+        versionName "3.1.1"
+    }
+
+    // Permanent signing key for this app: app/release.keystore, created with
+    // keytool for this project and kept in ~/workspace (never committed).
+    // Losing it means the next APK cannot install over this one.
+    signingConfigs {
+        release {
+            storeFile file('release.keystore')
+            storePassword 'android'
+            keyAlias 'penjagaselat'
+            keyPassword 'android'
+        }
+    }
+
+    buildTypes {
+        debug {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+        release {
+            minifyEnabled false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
