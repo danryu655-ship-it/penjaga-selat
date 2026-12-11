@@ -14,7 +14,7 @@
 <canvas id="cv"></canvas>
 <script>
 "use strict";
-// ============ Penjaga Selat v3.1.1 (tutorial di tombol ⓘ pojok atas) ============
+// ============ Penjaga Selat v3.1.2 (pasangan token disorot + peringatan salah pasangan) ============
 // Defense grid + recruit + merge. SATU arena: musuh keluar dari gua di atas,
 // berjalan turun berliku (jalur S) menuju Raja di kanan bawah.
 const W=720,H=1280, COLS=8, ROWS=11, TILE=84, BX=24, BY=150;
@@ -148,6 +148,11 @@ const HEROES=["hero_petir","hero_bulan","hero_laut"];
 const isToken=t=>TOKENS.includes(t);
 const isHeroType=t=>t==="hero"||HEROES.includes(t);
 function recipeOf(a,b){return RECIPES[[a,b].sort().join("+")]||null;}
+const PAIR={tok_mahkota:"tok_petir",tok_petir:"tok_mahkota",
+            tok_bulan:"tok_tanduk",tok_tanduk:"tok_bulan",
+            tok_trisula:"tok_ombak",tok_ombak:"tok_trisula"};
+function wrongPairToast(a){toast("Bukan pasangan! "+WEAPONS[a].name+" pasangannya "+
+  WEAPONS[PAIR[a]].name+" = "+WEAPONS[recipeOf(a,PAIR[a])].name+".");beep(160,0.12);}
 function unitImg(u){return (isToken(u.type)||isHeroType(u.type)||u.type==="apple"||u.type==="shovel")?u.type:"troop_"+u.type;}
 function heroOwned(){try{return JSON.parse(localStorage.getItem("ps_heroes")||"[]");}catch(e){return[];}}
 function markHeroOwned(h){try{const o=heroOwned();if(!o.includes(h)){o.push(h);localStorage.setItem("ps_heroes",JSON.stringify(o));}}catch(e){}}
@@ -846,6 +851,25 @@ function draw(){
       ctx.globalAlpha=1;
     }
   }
+  // sorot pasangan token terpilih/diseret (hijau berdenyut)
+  {
+    let selTok=null;
+    if(drag&&drag.moved&&drag.bench>=0&&S.bench[drag.bench])selTok=S.bench[drag.bench].type;
+    else if(drag&&drag.moved&&drag.tile){const du=S.grid[key(drag.tile[0],drag.tile[1])];if(du)selTok=du.type;}
+    else if(S.selBench>=0&&S.bench[S.selBench])selTok=S.bench[S.selBench].type;
+    else if(S.selTile){const su=S.grid[key(S.selTile[0],S.selTile[1])];if(su)selTok=su.type;}
+    if(selTok&&isToken(selTok)){
+      const partner=PAIR[selTok],pulse=3+Math.sin(S.time*6)*1.5;
+      ctx.strokeStyle="#3fae4a";ctx.lineWidth=pulse;
+      for(const k in S.grid)if(S.grid[k].type===partner){
+        const[c,r]=k.split(",").map(Number),[x,y]=tileXY(c,r);
+        ctx.strokeRect(x+3,y+3,TILE-6,TILE-6);
+        txt("⬆",x+TILE/2,y-8,30,"#3fae4a");
+      }
+      S.bench.forEach((u,i)=>{if(u&&u.type===partner)
+        ctx.strokeRect(150+i*106+2,1090,92,84);});
+    }
+  }
   // tombol buku koleksi hero (di samping tombol 1x)
   if(S.mode==="play"){
     ctx.fillStyle="#f3ead8";ctx.beginPath();ctx.arc(588,52,32,0,6.29);ctx.fill();
@@ -980,6 +1004,7 @@ function tapTile(c,r){
       S.grid[k]={type:heroFromBench,lv:1,cd:0};S.bench[S.selBench]=null;S.selBench=-1;S.selTile=[c,r];
       combineHero(heroFromBench,c,r);return;
     }
+    if(occ&&isToken(u.type)&&isToken(occ.type)){wrongPairToast(u.type);return;}
     if(!occ){S.grid[k]={type:u.type,lv:u.lv,cd:0};S.bench[S.selBench]=null;
       S.selBench=-1;beep(540,0.07,"triangle",0.05);}
     else if(occ.type===u.type&&occ.lv===u.lv&&occ.lv<5){
@@ -1001,6 +1026,7 @@ function tapTile(c,r){
         S.grid[k]={type:heroFromTile,lv:1,cd:0};delete S.grid[sk];S.selTile=[c,r];
         combineHero(heroFromTile,c,r);return;
       }
+      if(occ&&isToken(su.type)&&isToken(occ.type)){wrongPairToast(su.type);return;}
       if(!occ){S.grid[k]=su;delete S.grid[sk];S.selTile=[c,r];beep(500,0.06);}
       else if(su.type!=="hero"&&occ.type===su.type&&occ.lv===su.lv&&occ.lv<5){
         occ.lv++;delete S.grid[sk];S.selTile=[c,r];
