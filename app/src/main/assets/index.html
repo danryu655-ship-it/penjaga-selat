@@ -14,7 +14,7 @@
 <canvas id="cv"></canvas>
 <script>
 "use strict";
-// ============ Penjaga Selat v3.1.2 (pasangan token disorot + peringatan salah pasangan) ============
+// ============ Penjaga Selat v3.2.0 (upgrade Hero sampai Lv.5 pakai pasangan token lagi) ============
 // Defense grid + recruit + merge. SATU arena: musuh keluar dari gua di atas,
 // berjalan turun berliku (jalur S) menuju Raja di kanan bawah.
 const W=720,H=1280, COLS=8, ROWS=11, TILE=84, BX=24, BY=150;
@@ -151,6 +151,24 @@ function recipeOf(a,b){return RECIPES[[a,b].sort().join("+")]||null;}
 const PAIR={tok_mahkota:"tok_petir",tok_petir:"tok_mahkota",
             tok_bulan:"tok_tanduk",tok_tanduk:"tok_bulan",
             tok_trisula:"tok_ombak",tok_ombak:"tok_trisula"};
+function findHero(type){
+  for(const k in S.grid)if(S.grid[k].type===type){
+    const[c,r]=k.split(",").map(Number);return{u:S.grid[k],c,r};}
+  const bi=S.bench.findIndex(u=>u&&u.type===type);
+  if(bi>=0)return{u:S.bench[bi],c:1+bi,r:10};
+  return null;
+}
+function tryUpgradeHero(type){
+  const f=findHero(type);if(!f)return null;
+  if(f.u.lv>=5){toast(WEAPONS[type].name+" sudah Lv.5 (maks)! Token tidak terpakai.");beep(160,0.12);return "max";}
+  f.u.lv++;
+  burst(f.c,f.r,"#ffd76a",26);addFx("fx_explosion",f.c,f.r,150,0.7);
+  addFx("fx_coins",f.c,f.r,130,0.8);
+  floater(f.c,f.r-0.4,"Lv."+f.u.lv+"!","#ffd76a");
+  toast("⭐ "+WEAPONS[type].name+" naik ke Lv."+f.u.lv+"!");
+  beep(880,0.14,"triangle",0.08);setTimeout(()=>beep(1174,0.16,"triangle",0.08),110);
+  return "upgraded";
+}
 function wrongPairToast(a){toast("Bukan pasangan! "+WEAPONS[a].name+" pasangannya "+
   WEAPONS[PAIR[a]].name+" = "+WEAPONS[recipeOf(a,PAIR[a])].name+".");beep(160,0.12);}
 function unitImg(u){return (isToken(u.type)||isHeroType(u.type)||u.type==="apple"||u.type==="shovel")?u.type:"troop_"+u.type;}
@@ -567,10 +585,10 @@ function drawInfoCard(){
   ctx.fillStyle="#ffffff";ctx.font="bold 30px sans-serif";
   ctx.fillText("Lv."+u.lv,x+w-112,y+34);
   ctx.fillStyle="#ffd76a";ctx.font="bold 20px sans-serif";
-  ctx.fillText(isHeroType(u.type)||isToken(u.type)?"Tetap":"Max Lv.5",x+w-20,y+34);
+  ctx.fillText(isToken(u.type)?"Tetap":"Max Lv.5",x+w-20,y+34);
   ctx.strokeStyle="rgba(255,255,255,0.35)";ctx.lineWidth=2;
   ctx.beginPath();ctx.moveTo(x+140,y+58);ctx.lineTo(x+w-20,y+58);ctx.stroke();
-  const atk=st.dmg>0?(st.dmg*Math.pow(2,u.lv-1)).toFixed(0):"—";
+  const atk=st.dmg>0?(st.dmg*Math.pow(1.85,u.lv-1)).toFixed(0):"—";
   const as=st.dmg>0?(1/st.rate).toFixed(2):"—";
   const jarak=st.range>0?st.range.toFixed(1):"—";
   ctx.textAlign="left";ctx.font="bold 25px sans-serif";ctx.fillStyle="#dfe7ee";
@@ -922,7 +940,7 @@ function drawInfo(){
     "🍎 Apel Emas = gold berkala.",
     "⛏️ Sekop = seret ke petak bertanda +.",
     "⚡ BADAI = petir ke semua musuh.",
-    "📖 Token + pasangan = Hero!",
+    "📖 Token + pasangan = Hero! Pasangan lagi = Hero naik level (maks Lv.5).",
     "▶ AUTO = wave mulai sendiri.",
     "Klik unit = info. Pindah/gabung = seret.",
   ];
@@ -1000,7 +1018,10 @@ function tapTile(c,r){
     const u=S.bench[S.selBench];
     const heroFromBench=occ?recipeOf(u.type,occ.type):null;
     if(heroFromBench){
-      if(hasUnitType(heroFromBench)){toast(WEAPONS[heroFromBench].name+" sudah ada di arena.");return;}
+      if(hasUnitType(heroFromBench)){
+        if(tryUpgradeHero(heroFromBench)==="upgraded"){
+          delete S.grid[k];S.bench[S.selBench]=null;S.selBench=-1;}
+        return;}
       S.grid[k]={type:heroFromBench,lv:1,cd:0};S.bench[S.selBench]=null;S.selBench=-1;S.selTile=[c,r];
       combineHero(heroFromBench,c,r);return;
     }
@@ -1022,7 +1043,10 @@ function tapTile(c,r){
     if(su){
       const heroFromTile=occ?recipeOf(su.type,occ.type):null;
       if(heroFromTile){
-        if(hasUnitType(heroFromTile)){toast(WEAPONS[heroFromTile].name+" sudah ada di arena.");return;}
+        if(hasUnitType(heroFromTile)){
+          if(tryUpgradeHero(heroFromTile)==="upgraded"){
+            delete S.grid[k];delete S.grid[sk];S.selTile=null;}
+          return;}
         S.grid[k]={type:heroFromTile,lv:1,cd:0};delete S.grid[sk];S.selTile=[c,r];
         combineHero(heroFromTile,c,r);return;
       }
@@ -1125,7 +1149,10 @@ function handleTap(x,y){
       if(S.selBench>=0&&S.bench[S.selBench]&&S.bench[i]&&i!==S.selBench){
         const heroBB=recipeOf(S.bench[S.selBench].type,S.bench[i].type);
         if(heroBB){
-          if(hasUnitType(heroBB)){toast(WEAPONS[heroBB].name+" sudah ada di arena.");return;}
+          if(hasUnitType(heroBB)){
+            if(tryUpgradeHero(heroBB)==="upgraded"){
+              S.bench[i]=null;S.bench[S.selBench]=null;S.selBench=-1;}
+            return;}
           S.bench[i]={type:heroBB,lv:1};S.bench[S.selBench]=null;S.selBench=i;
           combineHero(heroBB,3,5);return;
         }
@@ -1136,7 +1163,10 @@ function handleTap(x,y){
           const bu0=S.bench[i];
           const heroTB=bu0?recipeOf(su.type,bu0.type):null;
           if(heroTB){
-            if(hasUnitType(heroTB)){toast(WEAPONS[heroTB].name+" sudah ada di arena.");return;}
+            if(hasUnitType(heroTB)){
+              if(tryUpgradeHero(heroTB)==="upgraded"){
+                S.bench[i]=null;delete S.grid[key(sc,sr)];S.selTile=null;}
+              return;}
             S.bench[i]={type:heroTB,lv:1};delete S.grid[key(sc,sr)];S.selTile=null;S.selBench=i;
             combineHero(heroTB,sc,sr);return;
           }

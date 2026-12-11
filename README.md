@@ -28,4 +28,4 @@ Android. Semua gambar original gaya lukisan tangan.
 Butuh JDK 17 + Android SDK 35. Signing keystore tidak disertakan di repo;
 buat keystore sendiri lalu sesuaikan `signingConfigs` di `app/build.gradle`.
 
-Versi saat ini: **3.1.2**
+Versi saat ini: **3.2.0**
