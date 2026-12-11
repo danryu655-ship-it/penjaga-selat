@@ -14,7 +14,7 @@
 <canvas id="cv"></canvas>
 <script>
 "use strict";
-// ============ Penjaga Selat v3.2.0 (upgrade Hero sampai Lv.5 pakai pasangan token lagi) ============
+// ============ Penjaga Selat v3.3.0 (aura level + evolusi karakter prajurit Lv.2-5) ============
 // Defense grid + recruit + merge. SATU arena: musuh keluar dari gua di atas,
 // berjalan turun berliku (jalur S) menuju Raja di kanan bawah.
 const W=720,H=1280, COLS=8, ROWS=11, TILE=84, BX=24, BY=150;
@@ -34,6 +34,10 @@ const IMG={};
  "skill","boat","tile_path","tile_build","tile_rock","mountain","portal","cave","banner","laurel",
  "fx_lightning","fx_splash","fx_coins","fx_explosion","btn_red","btn_green","pause","flag",
  "troop_sword","troop_axe","troop_spear","troop_bow","apple","shovel",
+ "troop_sword2","troop_sword3","troop_sword4","troop_sword5",
+ "troop_axe2","troop_axe3","troop_axe4","troop_axe5",
+ "troop_spear2","troop_spear3","troop_spear4","troop_spear5",
+ "troop_bow2","troop_bow3","troop_bow4","troop_bow5",
  "hero_petir","hero_bulan","hero_laut",
  "tok_mahkota","tok_petir","tok_bulan","tok_tanduk","tok_trisula","tok_ombak","logo"]
 .forEach(n=>{const im=new Image();im.src="img/"+n+".png";IMG[n]=im;});
@@ -171,7 +175,21 @@ function tryUpgradeHero(type){
 }
 function wrongPairToast(a){toast("Bukan pasangan! "+WEAPONS[a].name+" pasangannya "+
   WEAPONS[PAIR[a]].name+" = "+WEAPONS[recipeOf(a,PAIR[a])].name+".");beep(160,0.12);}
-function unitImg(u){return (isToken(u.type)||isHeroType(u.type)||u.type==="apple"||u.type==="shovel")?u.type:"troop_"+u.type;}
+function unitImg(u){
+  if(isToken(u.type)||isHeroType(u.type)||u.type==="apple"||u.type==="shovel")return u.type;
+  return "troop_"+u.type+(u.lv>1?u.lv:""); // evolusi karakter per level
+}
+const AURA=["#ffffff","#3fae4a","#2e9be6","#a855c9","#e63a2e"]; // Lv1 putih 2 ijo 3 biru 4 ungu 5 merah
+function drawAura(cx,cy,lv,rad){
+  const col=AURA[Math.min(5,Math.max(1,lv))-1];
+  const pulse=1+Math.sin(S.time*4+cx*0.05)*0.08;
+  const g=ctx.createRadialGradient(cx,cy,4,cx,cy,rad*pulse);
+  g.addColorStop(0,col+"aa");g.addColorStop(0.65,col+"44");g.addColorStop(1,col+"00");
+  ctx.fillStyle=g;ctx.beginPath();ctx.arc(cx,cy,rad*pulse,0,6.29);ctx.fill();
+  ctx.strokeStyle=col;ctx.globalAlpha=0.75;ctx.lineWidth=2.5;
+  ctx.beginPath();ctx.ellipse(cx,cy+rad*0.62,rad*0.72*pulse,rad*0.24*pulse,0,0,6.29);ctx.stroke();
+  ctx.globalAlpha=1;
+}
 function heroOwned(){try{return JSON.parse(localStorage.getItem("ps_heroes")||"[]");}catch(e){return[];}}
 function markHeroOwned(h){try{const o=heroOwned();if(!o.includes(h)){o.push(h);localStorage.setItem("ps_heroes",JSON.stringify(o));}}catch(e){}}
 function hasUnitType(t){return Object.values(S.grid).some(u=>u.type===t)||S.bench.some(u=>u&&u.type===t);}
@@ -758,13 +776,19 @@ function draw(){
     const u=S.grid[k],[c,r]=k.split(",").map(Number),[x,y]=tileXY(c,r);
     ctx.fillStyle=WEAPONS[u.type].tint;rr(x+5,y+5,TILE-10,TILE-10,10);ctx.fill();
     ctx.strokeStyle=u.type==="hero"?"#a855c9":"rgba(90,70,50,0.5)";ctx.lineWidth=u.type==="hero"?4:2;ctx.stroke();
-    if(isHeroType(u.type)){if(!drawChar(u.type,x+TILE/2,y+TILE/2-2,84))drawHero(x+TILE/2,y+TILE/2,58);}
+    if(!isToken(u.type)&&u.type!=="apple"&&u.type!=="shovel")
+      drawAura(x+TILE/2,y+TILE/2,u.lv,40+u.lv*2);
+    if(isHeroType(u.type)){
+      if(!drawChar(u.type,x+TILE/2,y+TILE/2-2,84))drawHero(x+TILE/2,y+TILE/2,58);
+      ctx.fillStyle="#3a2c18";ctx.beginPath();ctx.arc(x+TILE-14,y+14,14,0,6.29);ctx.fill();
+      txt(String(u.lv),x+TILE-14,y+15,20,"#ffd76a");
+    }
     else if(u.type==="apple"||u.type==="shovel"||isToken(u.type)){
       drawChar(u.type,x+TILE/2,y+TILE/2,isToken(u.type)?78:80);
       ctx.fillStyle="#3a2c18";ctx.beginPath();ctx.arc(x+TILE-14,y+14,14,0,6.29);ctx.fill();
       txt(String(u.lv),x+TILE-14,y+15,20,"#ffd76a");
     }
-    else if(drawChar("troop_"+u.type,x+TILE/2,y+TILE/2-2,84*(1+(u.anim>0?u.anim*0.9:0)))){
+    else if(drawChar(unitImg(u),x+TILE/2,y+TILE/2-2,84*(1+(u.anim>0?u.anim*0.9:0)))){
       ctx.fillStyle="#3a2c18";ctx.beginPath();ctx.arc(x+TILE-14,y+14,14,0,6.29);ctx.fill();
       txt(String(u.lv),x+TILE-14,y+15,20,"#ffd76a");
     }else drawWeaponIcon(u.type,x+TILE/2,y+TILE/2,58,u.lv);
@@ -823,6 +847,7 @@ function draw(){
     ctx.strokeStyle=S.selBench===i?"#ffd76a":"#5a4632";ctx.lineWidth=S.selBench===i?6:3;ctx.stroke();
     const u=S.bench[i];
     if(u){
+      if(!isToken(u.type)&&u.type!=="apple"&&u.type!=="shovel")drawAura(x+48,y+34,u.lv,30+u.lv*2);
       if(drawChar(unitImg(u),x+48,y+32,58)){
         ctx.fillStyle="#3a2c18";ctx.beginPath();ctx.arc(x+82,y+14,13,0,6.29);ctx.fill();
         txt(String(u.lv),x+82,y+15,18,"#ffd76a");
