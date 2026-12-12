@@ -8,13 +8,23 @@
   html,body{margin:0;padding:0;height:100%;overflow:hidden;background:#5b6b72;touch-action:none;
     -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
   canvas{display:block;width:100vw;height:100vh}
+  #prologWrap{display:none;position:fixed;inset:0;background:#000;z-index:10;
+    align-items:center;justify-content:center;flex-direction:column}
+  #prologWrap video{width:100vw;max-height:82vh}
+  #prologSkip{color:#fff;font:600 18px sans-serif;margin-top:18px;
+    background:rgba(255,255,255,.16);border:2px solid rgba(255,255,255,.5);
+    border-radius:999px;padding:10px 28px}
 </style>
 </head>
 <body>
 <canvas id="cv"></canvas>
+<div id="prologWrap">
+  <video id="prologVid" src="video/prolog.mp4" playsinline preload="auto"></video>
+  <div id="prologSkip">Lewati ▶▶</div>
+</div>
 <script>
 "use strict";
-// ============ Penjaga Selat v3.4.0 (alur cerita Quest: prolog + 3 babak + akhir) ============
+// ============ Penjaga Selat v3.5.0 (video prolog dari user + alur cerita Quest) ============
 // Defense grid + recruit + merge. SATU arena: musuh keluar dari gua di atas,
 // berjalan turun berliku (jalur S) menuju Raja di kanan bawah.
 const W=720,H=1280, COLS=8, ROWS=11, TILE=84, BX=24, BY=150;
@@ -228,6 +238,18 @@ function newGame(gameMode,level){
   S.locked={};lockedList.forEach(k=>S.locked[k]=true); // petak premium dekat jalur
   S.story=null;
   if(gameMode==="quest"&&STORY_LEVEL[level])S.story={pages:STORY_LEVEL[level],i:0};
+}
+function playProlog(){
+  try{
+    const wrap=document.getElementById("prologWrap");
+    const vid=document.getElementById("prologVid");
+    wrap.style.display="flex";
+    vid.currentTime=0;
+    const done=()=>{wrap.style.display="none";vid.pause();};
+    vid.onended=done;
+    wrap.onclick=done;
+    const pr=vid.play();if(pr&&pr.catch)pr.catch(done);
+  }catch(e){}
 }
 const STORY_LEVEL={
 1:[
@@ -1176,6 +1198,7 @@ function handleTap(x,y){
     if(x>W/2-230&&x<W/2+230&&y>700&&y<784){S.mode="levels";beep(660,0.1,"triangle",0.06);}
     else if(x>W/2-140&&x<W/2+140&&y>940&&y<1004){
       S.story={pages:[...STORY_LEVEL[1],...STORY_LEVEL[2],...STORY_LEVEL[3],...STORY_END],i:0};
+      playProlog();
       beep(660,0.08,"triangle",0.05);}
     else if(x>W/2-230&&x<W/2+230&&y>840&&y<924){
       const m=S.muted;newGame("endless",1);S.muted=m;S.mode="play";
@@ -1190,6 +1213,7 @@ function handleTap(x,y){
       const bx=56+col*124,by=196+row*88;
       if(x>bx&&x<bx+108&&y>by&&y<by+76&&lv<=qp.unlocked){
         const m=S.muted;newGame("quest",lv);S.muted=m;S.mode="play";
+        if(lv===1)playProlog();
         toast("Quest Level "+lv+" — "+S.mapName+" ("+S.maxWave+" wave)");
         beep(660,0.1,"triangle",0.06);return;
       }
