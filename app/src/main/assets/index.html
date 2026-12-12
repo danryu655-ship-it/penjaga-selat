@@ -24,7 +24,7 @@
 </div>
 <script>
 "use strict";
-// ============ Penjaga Selat v3.6.0 (skill Hero aktif tiap 30 detik + animasi) ============
+// ============ Penjaga Selat v3.7.0 (skill Hero 30 detik + video Episode 1-10) ============
 // Defense grid + recruit + merge. SATU arena: musuh keluar dari gua di atas,
 // berjalan turun berliku (jalur S) menuju Raja di kanan bawah.
 const W=720,H=1280, COLS=8, ROWS=11, TILE=84, BX=24, BY=150;
@@ -239,17 +239,23 @@ function newGame(gameMode,level){
   S.story=null;
   if(gameMode==="quest"&&STORY_LEVEL[level])S.story={pages:STORY_LEVEL[level],i:0};
 }
-function playProlog(){
+function playVideo(src,next){
   try{
     const wrap=document.getElementById("prologWrap");
     const vid=document.getElementById("prologVid");
     wrap.style.display="flex";
+    if(!vid.src.endsWith(src))vid.src=src;
     vid.currentTime=0;
-    const done=()=>{wrap.style.display="none";vid.pause();};
+    let finished=false;
+    const done=()=>{if(finished)return;finished=true;
+      wrap.style.display="none";vid.pause();if(next)next();};
     vid.onended=done;
     wrap.onclick=done;
     const pr=vid.play();if(pr&&pr.catch)pr.catch(done);
-  }catch(e){}
+  }catch(e){if(next)next();}
+}
+function playProlog(){ // prolog lalu video Episode 1-10
+  playVideo("video/prolog.mp4",()=>playVideo("video/episode1.mp4"));
 }
 const STORY_LEVEL={
 1:[
