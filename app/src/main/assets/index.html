@@ -24,7 +24,7 @@
 </div>
 <script>
 "use strict";
-// ============ Penjaga Selat v4.0.0 (animasi skill Hero: awan petir, ombak jalur, hujan panah) ============
+// ============ Penjaga Selat v4.0.1 (Sekop berhenti keluar setelah semua petak + terbuka) ============
 // Defense grid + recruit + merge. SATU arena: musuh keluar dari gua di atas,
 // berjalan turun berliku (jalur S) menuju Raja di kanan bawah.
 const W=720,H=1280, COLS=8, ROWS=11, TILE=84, BX=24, BY=150;
@@ -312,8 +312,11 @@ function recruit(){
   if(S.gold<cost){toast("Gold kurang! Butuh "+cost);beep(160,0.12);return;}
   S.gold-=cost;S.recruits++;
   const roll=Math.random();
-  const t=roll<0.18?TOKENS[Math.floor(Math.random()*TOKENS.length)]
+  let t=roll<0.18?TOKENS[Math.floor(Math.random()*TOKENS.length)]
     :roll<0.30?"apple":(roll<0.42?"shovel":TYPES[Math.floor(Math.random()*TYPES.length)]);
+  // semua petak + sudah terbuka: Sekop tidak keluar lagi, diganti pasukan
+  if(t==="shovel"&&(!S.locked||Object.keys(S.locked).length===0))
+    t=TYPES[Math.floor(Math.random()*TYPES.length)];
   S.bench[slot]={type:t,lv:1};
   S.selBench=slot;S.selTile=null;
   toast(isToken(t)?"Token "+WEAPONS[t].name+"! Gabungkan dengan pasangannya jadi Hero (lihat 📖 Koleksi)."
