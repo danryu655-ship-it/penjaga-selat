@@ -24,7 +24,7 @@
 </div>
 <script>
 "use strict";
-// ============ Penjaga Selat v3.8.0 (skill Hero 30 detik + video prolog & episode) ============
+// ============ Penjaga Selat v3.9.0 (video prolog jadi splash/opening saat game dibuka) ============
 // Defense grid + recruit + merge. SATU arena: musuh keluar dari gua di atas,
 // berjalan turun berliku (jalur S) menuju Raja di kanan bawah.
 const W=720,H=1280, COLS=8, ROWS=11, TILE=84, BX=24, BY=150;
@@ -1392,6 +1392,8 @@ function frame(now){
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
+// splash/opening: video prolog diputar saat game dibuka
+playVideo("video/prolog.mp4");
 </script>
 </body>
 </html>
