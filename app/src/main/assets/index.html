@@ -24,7 +24,7 @@
 </div>
 <script>
 "use strict";
-// ============ Penjaga Selat v3.7.0 (skill Hero 30 detik + video Episode 1-10) ============
+// ============ Penjaga Selat v3.8.0 (skill Hero 30 detik + video prolog & episode) ============
 // Defense grid + recruit + merge. SATU arena: musuh keluar dari gua di atas,
 // berjalan turun berliku (jalur S) menuju Raja di kanan bawah.
 const W=720,H=1280, COLS=8, ROWS=11, TILE=84, BX=24, BY=150;
@@ -254,8 +254,10 @@ function playVideo(src,next){
     const pr=vid.play();if(pr&&pr.catch)pr.catch(done);
   }catch(e){if(next)next();}
 }
-function playProlog(){ // prolog lalu video Episode 1-10
-  playVideo("video/prolog.mp4",()=>playVideo("video/episode1.mp4"));
+function playProlog(){ // prolog -> Episode 1-10 -> lanjutan (Raja Laut terpanggil)
+  playVideo("video/prolog.mp4",()=>
+    playVideo("video/episode1.mp4",()=>
+      playVideo("video/episode2.mp4")));
 }
 const STORY_LEVEL={
 1:[
