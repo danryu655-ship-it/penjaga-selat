@@ -24,7 +24,7 @@
 </div>
 <script>
 "use strict";
-// ============ Penjaga Selat v3.9.0 (video prolog jadi splash/opening saat game dibuka) ============
+// ============ Penjaga Selat v4.0.0 (animasi skill Hero: awan petir, ombak jalur, hujan panah) ============
 // Defense grid + recruit + merge. SATU arena: musuh keluar dari gua di atas,
 // berjalan turun berliku (jalur S) menuju Raja di kanan bawah.
 const W=720,H=1280, COLS=8, ROWS=11, TILE=84, BX=24, BY=150;
@@ -384,6 +384,9 @@ function skill(){
 function castHeroSkill(u,c,r){
   const atk=WEAPONS[u.type].dmg*Math.pow(1.85,u.lv-1);
   u.anim=0.35;S.flash=0.28;
+  S.skillFx=S.skillFx||[];
+  S.skillFx.push({type:u.type,t:0,dur:u.type==="hero_laut"?1.6:1.15,
+    targets:S.enemies.map(e=>({x:e.x,y:e.y}))});
   if(u.type==="hero_petir"){
     floater(c,r-0.7,"⚡ AMUKAN LANGIT!","#ffd76a");
     [...S.enemies].forEach(e=>{addFx("fx_lightning",e.x,e.y,130,0.55);
@@ -483,6 +486,8 @@ function update(dt){
   S.parts=S.parts.filter(p=>p.t<0.6);
   for(const f of S.fx)f.t+=dt;
   S.fx=S.fx.filter(f=>f.t<f.dur);
+  if(S.skillFx){for(const f of S.skillFx)f.t+=dt;
+    S.skillFx=S.skillFx.filter(f=>f.t<f.dur);}
   for(const f of S.floaters){f.t+=dt;f.y-=34*dt;}
   S.floaters=S.floaters.filter(f=>f.t<1);
   // auto wave: mulai sendiri 3 detik setelah wave bersih (ada pasukan di papan)
@@ -1022,7 +1027,96 @@ function draw(){
   if(S.mode==="over")drawEnd(false);
   if(S.mode==="win")drawEnd(true);
   if(S.story)drawStory();
+  if(S.skillFx)for(const f of S.skillFx)drawSkillFx(f);
   if(S.flash>0){ctx.fillStyle="rgba(255,255,230,"+(S.flash*1.6)+")";ctx.fillRect(0,0,W,H);}
+}
+function drawSkillFx(f){
+  const pr=f.t/f.dur;
+  if(f.type==="hero_petir"){
+    // awan gelap berkumpul di atas papan
+    const slide=Math.min(1,f.t*3),fade=pr>0.8?(1-pr)/0.2:1;
+    ctx.globalAlpha=0.92*fade;
+    for(let i=0;i<7;i++){
+      const cx=70+i*98+(1-slide)*(i%2?260:-260),cy=168+((i*37)%26);
+      ctx.fillStyle=i%2?"#3c4652":"#4a5563";
+      for(const[ox,oy,rr2]of[[-38,8,34],[0,-8,44],[40,8,36],[0,12,40]]){
+        ctx.beginPath();ctx.arc(cx+ox,cy+oy,rr2,0,6.29);ctx.fill();}
+    }
+    ctx.globalAlpha=1;
+    // petir menyambar dari awan ke tiap musuh
+    if(f.t>0.22){
+      for(const tg of f.targets){
+        const ex=BX+(tg.x+0.5)*TILE,ey=BY+(tg.y+0.5)*TILE;
+        const sx=ex+(Math.random()-0.5)*70,sy=196;
+        ctx.strokeStyle="#fff7c9";ctx.lineWidth=7;ctx.lineJoin="round";
+        ctx.shadowColor="#ffd76a";ctx.shadowBlur=18;
+        ctx.beginPath();ctx.moveTo(sx,sy);
+        const seg=6;
+        for(let i=1;i<seg;i++)
+          ctx.lineTo(sx+(ex-sx)*i/seg+(Math.random()-0.5)*46,sy+(ey-sy)*i/seg);
+        ctx.lineTo(ex,ey);ctx.stroke();
+        ctx.strokeStyle="#ffd76a";ctx.lineWidth=3;ctx.stroke();
+        ctx.shadowBlur=0;
+      }
+    }
+  }else if(f.type==="hero_laut"){
+    // ombak besar berjalan menyusuri jalur monster
+    let total=0;const segs=[];
+    for(let i=0;i<PATH.length-1;i++){
+      const a=PATH[i],b=PATH[i+1],d=Math.hypot(b.x-a.x,b.y-a.y);
+      segs.push({a,b,d});total+=d;}
+    let dist=total*Math.min(1,pr*1.08);
+    let px=PATH[0].x,py=PATH[0].y;
+    for(const sg of segs){
+      if(dist<=sg.d){const t=sg.d?dist/sg.d:0;
+        px=sg.a.x+(sg.b.x-sg.a.x)*t;py=sg.a.y+(sg.b.y-sg.a.y)*t;break;}
+      dist-=sg.d;px=sg.b.x;py=sg.b.y;
+    }
+    const wx=BX+(px+0.5)*TILE,wy=BY+(py+0.5)*TILE;
+    // badan air di belakang ombak
+    ctx.globalAlpha=0.35;
+    ctx.strokeStyle="#2e9be6";ctx.lineWidth=TILE*0.9;ctx.lineCap="round";
+    ctx.beginPath();
+    let acc=0,started=false;
+    for(const sg of segs){
+      const ax=BX+(sg.a.x+0.5)*TILE,ay=BY+(sg.a.y+0.5)*TILE;
+      if(!started){ctx.moveTo(ax,ay);started=true;}
+      if(acc+sg.d>=total*Math.min(1,pr*1.08)){ctx.lineTo(wx,wy);break;}
+      ctx.lineTo(BX+(sg.b.x+0.5)*TILE,BY+(sg.b.y+0.5)*TILE);acc+=sg.d;
+    }
+    ctx.stroke();ctx.globalAlpha=1;
+    drawImg("fx_splash",wx,wy-16,190);
+    txt("🌊",wx,wy-34,84,"#ffffff");
+    for(let i=0;i<10;i++){
+      ctx.fillStyle="rgba(255,255,255,0.85)";
+      ctx.beginPath();
+      ctx.arc(wx+(Math.random()-0.5)*130,wy-20-Math.random()*60,4+Math.random()*7,0,6.29);
+      ctx.fill();
+    }
+  }else if(f.type==="hero_bulan"){
+    // hujan panah dari langit ke tiap musuh
+    for(const tg of f.targets){
+      const ex=BX+(tg.x+0.5)*TILE,ey=BY+(tg.y+0.5)*TILE;
+      for(let i=0;i<5;i++){
+        const off=(i-2)*26,delay=i*0.09;
+        const p2=Math.max(0,Math.min(1,(f.t-delay)/0.55));
+        if(p2<=0)continue;
+        const ax=ex+off+150*(1-p2),ay=ey-330*(1-p2);
+        ctx.strokeStyle="#d8ecf7";ctx.lineWidth=4;ctx.lineCap="round";
+        ctx.shadowColor="#9fd8e8";ctx.shadowBlur=8;
+        ctx.beginPath();ctx.moveTo(ax,ay);ctx.lineTo(ax+26,ay-58);ctx.stroke();
+        ctx.shadowBlur=0;
+        ctx.fillStyle="#9fd8e8";
+        ctx.beginPath();ctx.moveTo(ax-5,ay+8);ctx.lineTo(ax+7,ay+4);ctx.lineTo(ax,ay-8);
+        ctx.closePath();ctx.fill();
+        ctx.fillStyle="#ffffff";
+        ctx.beginPath();ctx.moveTo(ax+26,ay-58);ctx.lineTo(ax+40,ay-86);ctx.lineTo(ax+18,ay-80);
+        ctx.closePath();ctx.fill();
+      }
+      if(pr>0.55)drawImg("fx_splash",ex,ey,80);
+    }
+    txt("🌙",W/2,196,54,"#ffffff");
+  }
 }
 function wrapText(text,x,y,maxW,lh){
   const words=text.split(" ");let line="",yy=y;
