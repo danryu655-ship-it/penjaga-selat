@@ -24,7 +24,7 @@
 </div>
 <script>
 "use strict";
-// ============ Penjaga Selat v3.5.0 (video prolog dari user + alur cerita Quest) ============
+// ============ Penjaga Selat v3.6.0 (skill Hero aktif tiap 30 detik + animasi) ============
 // Defense grid + recruit + merge. SATU arena: musuh keluar dari gua di atas,
 // berjalan turun berliku (jalur S) menuju Raja di kanan bawah.
 const W=720,H=1280, COLS=8, ROWS=11, TILE=84, BX=24, BY=150;
@@ -373,8 +373,30 @@ function skill(){
   toast("BADAI PETIR! Semua musuh kena "+dmg);
   beep(90,0.35,"sawtooth",0.09);
 }
+function castHeroSkill(u,c,r){
+  const atk=WEAPONS[u.type].dmg*Math.pow(1.85,u.lv-1);
+  u.anim=0.35;S.flash=0.28;
+  if(u.type==="hero_petir"){
+    floater(c,r-0.7,"⚡ AMUKAN LANGIT!","#ffd76a");
+    [...S.enemies].forEach(e=>{addFx("fx_lightning",e.x,e.y,130,0.55);
+      burst(e.x,e.y,"#ffd76a",12);damage(e,atk*3);});
+    beep(1200,0.2,"sawtooth",0.07);setTimeout(()=>beep(300,0.35,"sawtooth",0.08),90);
+  }else if(u.type==="hero_bulan"){
+    floater(c,r-0.7,"🌙 HUJAN PANAH BULAN!","#9fd8e8");
+    [...S.enemies].forEach(e=>{
+      S.projs.push({x:c,y:r-1.5,target:e,type:"bow",dmg:0,splash:0,speed:11});
+      burst(e.x,e.y,"#9fd8e8",10);damage(e,atk*2.5);});
+    beep(990,0.16,"triangle",0.07);setTimeout(()=>beep(1320,0.18,"triangle",0.06),100);
+  }else if(u.type==="hero_laut"){
+    floater(c,r-0.7,"🌊 TSUNAMI RAJA LAUT!","#4fb3c9");
+    [...S.enemies].forEach(e=>{addFx("fx_splash",e.x,e.y,150,0.7);
+      burst(e.x,e.y,"#4fb3c9",14);e.slowT=Math.max(e.slowT||0,3);damage(e,atk*2.5,true);});
+    beep(220,0.4,"sine",0.09);setTimeout(()=>beep(160,0.45,"sine",0.08),120);
+  }
+  toast("⭐ Skill "+WEAPONS[u.type].name+" aktif!");
+}
 function update(dt){
-  S.time+=dt;
+  S.time+=dt;if(S.flash>0)S.flash-=dt;
   if(S.toastT>0)S.toastT-=dt;
   if(S.skillCd>0)S.skillCd-=dt;
   // spawn
@@ -408,6 +430,11 @@ function update(dt){
     const u=S.grid[k],[c,r]=k.split(",").map(Number);
     const st=WEAPONS[u.type];
     u.cd-=dt;if(u.anim>0)u.anim-=dt;
+    if(isHeroType(u.type)&&u.type!=="hero"){
+      u.skillT=(u.skillT===undefined?15:u.skillT)-dt;
+      if(u.skillT<=0&&S.enemies.length){castHeroSkill(u,c,r);u.skillT=30;}
+      else if(u.skillT<0)u.skillT=0;
+    }
     if(u.type==="apple"){
       u.prod=(u.prod||0)+dt;
       if(u.prod>=6){u.prod=0;const g=2*u.lv;S.gold+=g;
@@ -624,9 +651,9 @@ const UNIT_INFO={
  hero:{tipe:"(Hero)",desc:"Bisa dipindah, skill BADAI."},
  apple:{tipe:"(Ekonomi)",desc:"Gold tiap 6 detik, merge lebih banyak."},
  shovel:{tipe:"(Alat)",desc:"Buka petak bertanda +."},
- hero_petir:{tipe:"(Hero)",desc:"Petir menyambar area sekitar target."},
- hero_bulan:{tipe:"(Hero)",desc:"Panah bulan terjauh, sangat cepat."},
- hero_laut:{tipe:"(Hero)",desc:"Ombak area + memperlambat musuh."},
+ hero_petir:{tipe:"(Hero)",desc:"Skill ⚡ Amukan Langit tiap 30 dtk: petir ke SEMUA musuh."},
+ hero_bulan:{tipe:"(Hero)",desc:"Skill 🌙 Hujan Panah Bulan tiap 30 dtk ke SEMUA musuh."},
+ hero_laut:{tipe:"(Hero)",desc:"Skill 🌊 Tsunami tiap 30 dtk: damage + lambat SEMUA musuh."},
  tok_mahkota:{tipe:"(Token)",desc:"Mahkota + Petir = Dewa Petir."},
  tok_petir:{tipe:"(Token)",desc:"Petir + Mahkota = Dewa Petir."},
  tok_bulan:{tipe:"(Token)",desc:"Bulan + Tanduk = Dewi Bulan."},
@@ -835,6 +862,14 @@ function draw(){
       if(!drawChar(u.type,x+TILE/2,y+TILE/2-2,84))drawHero(x+TILE/2,y+TILE/2,58);
       ctx.fillStyle="#3a2c18";ctx.beginPath();ctx.arc(x+TILE-14,y+14,14,0,6.29);ctx.fill();
       txt(String(u.lv),x+TILE-14,y+15,20,"#ffd76a");
+      if(u.type!=="hero"){
+        const pr=1-Math.max(0,u.skillT===undefined?15:u.skillT)/30;
+        ctx.strokeStyle="rgba(0,0,0,0.35)";ctx.lineWidth=5;
+        ctx.beginPath();ctx.arc(x+TILE/2,y+TILE/2,37,0,6.29);ctx.stroke();
+        ctx.strokeStyle=pr>=0.99?"#ffd76a":"#7fd4e8";
+        ctx.beginPath();ctx.arc(x+TILE/2,y+TILE/2,37,-1.57,-1.57+pr*6.29);ctx.stroke();
+        if(pr>=0.99)txt("⭐",x+16,y+16,22,"#ffd76a");
+      }
     }
     else if(u.type==="apple"||u.type==="shovel"||isToken(u.type)){
       drawChar(u.type,x+TILE/2,y+TILE/2,isToken(u.type)?78:80);
@@ -979,6 +1014,7 @@ function draw(){
   if(S.mode==="over")drawEnd(false);
   if(S.mode==="win")drawEnd(true);
   if(S.story)drawStory();
+  if(S.flash>0){ctx.fillStyle="rgba(255,255,230,"+(S.flash*1.6)+")";ctx.fillRect(0,0,W,H);}
 }
 function wrapText(text,x,y,maxW,lh){
   const words=text.split(" ");let line="",yy=y;
