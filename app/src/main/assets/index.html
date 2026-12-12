@@ -14,7 +14,7 @@
 <canvas id="cv"></canvas>
 <script>
 "use strict";
-// ============ Penjaga Selat v3.3.0 (aura level + evolusi karakter prajurit Lv.2-5) ============
+// ============ Penjaga Selat v3.4.0 (alur cerita Quest: prolog + 3 babak + akhir) ============
 // Defense grid + recruit + merge. SATU arena: musuh keluar dari gua di atas,
 // berjalan turun berliku (jalur S) menuju Raja di kanan bawah.
 const W=720,H=1280, COLS=8, ROWS=11, TILE=84, BX=24, BY=150;
@@ -226,7 +226,37 @@ function newGame(gameMode,level){
      kills:0, won:false, time:0, autoT:3,
      autoWave:(()=>{try{return localStorage.getItem("ps_auto")==="1";}catch(e){return false;}})()};
   S.locked={};lockedList.forEach(k=>S.locked[k]=true); // petak premium dekat jalur
+  S.story=null;
+  if(gameMode==="quest"&&STORY_LEVEL[level])S.story={pages:STORY_LEVEL[level],i:0};
 }
+const STORY_LEVEL={
+1:[
+ {img:"logo",title:"Prolog: Pengepungan di Selat Maut",
+  text:"Dahulu, Selat Maut hanyalah jalur perairan sempit di antara tebing karang terjal, gerbang utama menuju Kerajaan Pesisir. Namun ketika segel palung laut terdalam retak, gerombolan monster laut purba — dari ular samudra hingga kraken — bangkit dan menyerbu daratan melalui celah selat itu."},
+ {img:"king",title:"Tiga Garis Pertahanan",
+  text:"Terdesak hingga ke ujung benteng batu terakhir, Sang Raja hanya memiliki tiga garis pertahanan tersisa. Dengan sisa emas kerajaan dan terompet perang di tangannya, ia memanggil para prajurit terbaik untuk menahan laju monster sebelum benteng utama runtuh."},
+ {img:"troop_sword5",title:"Babak 1 — Kebangkitan Barisan Penjaga",
+  text:"Sang Raja merekrut empat kelas prajurit utama: Ksatria Pedang, Petarung Kapak, Penjaga Tombak, dan Pemanah. Prajurit yang ditempa dan digabungkan berkembang dari rekrutan biasa (Lv.1) menjadi elit berapi (Lv.5) yang mampu membakar habis serangan laut."},
+],
+2:[
+ {img:"tok_trisula",title:"Babak 2 — Rahasia Relik Samudra",
+  text:"Memasuki perairan yang lebih dalam, monster laut makin banyak dan kuat. Di sela tebing karang ditemukan pecahan artefak kuno: Token Trisula dan Token Ombak."},
+ {img:"hero_laut",title:"Raja Laut Terpanggil",
+  text:"Gabungkan Trisula + Ombak di medan tempur, dan sang penguasa sejati lautan — Raja Laut — akan terpanggil untuk bersekutu dengan Sang Raja, bersama para Hero lain yang menanti token pasangannya."},
+],
+3:[
+ {img:"kraken",title:"Babak 3 — Puncak Amukan Langit",
+  text:"Gelombang terakhir membanjiri celah sempit menuju takhta. Pertahanan fisik saja tidak lagi cukup — Sang Raja melepaskan pusaka langit, Badai Petir, untuk melumpuhkan kepungan musuh serentak."},
+ {img:"skill",title:"Tumbangkan Pemimpin Kawanan",
+  text:"Gunakan ⚡ BADAI di saat genting, beri waktu barisan prajurit tingkat tertinggi dan Raja Laut menumbangkan pemimpin kawanan monster. Jaga Sang Raja tetap hidup!"},
+],
+};
+const STORY_END=[
+ {img:"logo",title:"Akhir Cerita — Selat Kembali Tenang",
+  text:"Setelah gelombang terakhir dipatahkan, jalur air Selat Maut kembali tenang. Pasukan monster yang tersisa mundur ke palung terdalam, Raja Laut kembali menjaga keseimbangan samudra, dan Kerajaan Pesisir berdiri kokoh sebagai benteng yang tak tertembus."},
+ {img:"king",title:"Namun Segel Belum Pulih…",
+  text:"Retakan palung masih menganga di zona-zona berikutnya: Teluk Karang, Laut Es, Gunung Api, hingga Jurang Naga. Perjalanan para Penjaga Selat baru saja dimulai. Lanjutkan Quest-mu!"},
+];
 newGame();
 const key=(c,r)=>c+","+r;
 const recruitCost=()=>Math.min(10+Math.floor(S.recruits*1.5),28);
@@ -408,7 +438,8 @@ function update(dt){
     S.waveActive=false;
     const bonus=0;
     if(S.gameMode==="quest"&&S.wave>=S.maxWave&&!S.won){
-      S.won=true;S.mode="win";saveQuest(S.level,S.lives);}
+      S.won=true;S.mode="win";saveQuest(S.level,S.lives);
+      if(S.level===3)S.story={pages:STORY_END,i:0};}
     else if(S.gameMode==="endless"&&S.wave===10&&!S.won){S.won=true;S.mode="win";}
     else toast("Wave "+S.wave+" bersih!");
     S.wave++;
@@ -925,6 +956,35 @@ function draw(){
   if(S.mode==="pause")drawPause();
   if(S.mode==="over")drawEnd(false);
   if(S.mode==="win")drawEnd(true);
+  if(S.story)drawStory();
+}
+function wrapText(text,x,y,maxW,lh){
+  const words=text.split(" ");let line="",yy=y;
+  for(const w of words){
+    const test=line?line+" "+w:w;
+    if(ctx.measureText(test).width>maxW&&line){txt(line,x,yy,26,"#4a3a28");line=w;yy+=lh;}
+    else line=test;
+  }
+  if(line)txt(line,x,yy,26,"#4a3a28");
+  return yy;
+}
+function drawStory(){
+  overlay();
+  const pg=S.story.pages[S.story.i];
+  const x=46,y=190,w=628,h=800;
+  ctx.fillStyle="#f7efdc";rr(x,y,w,h,24);ctx.fill();
+  ctx.strokeStyle="#8a6f45";ctx.lineWidth=5;rr(x,y,w,h,24);ctx.stroke();
+  if(pg.img)drawChar(pg.img,W/2,y+150,190);
+  ctx.font="bold 30px sans-serif";
+  wrapText(pg.title,W/2,y+290,w-70,38);
+  ctx.font="26px sans-serif";
+  wrapText(pg.text,W/2,y+400,w-80,37);
+  S.story.pages.forEach((_,i)=>{
+    ctx.fillStyle=i===S.story.i?"#8a6f45":"rgba(138,111,69,0.35)";
+    ctx.beginPath();ctx.arc(W/2+(i-(S.story.pages.length-1)/2)*30,y+h-92,8,0,6.29);ctx.fill();
+  });
+  txt(S.story.i<S.story.pages.length-1?"Ketuk untuk lanjut ▶":"Ketuk untuk mulai ⚔️",W/2,y+h-46,25,"#7a6248");
+  txt("Lewati ✕",x+w-78,y+40,24,"#7a6248");
 }
 function overlay(){ctx.fillStyle="rgba(25,38,46,0.82)";ctx.fillRect(0,0,W,H);}
 function bigBtn(x,y,w,h,label,color){
@@ -943,6 +1003,7 @@ function drawMenu(){
   bigBtn(W/2-230,700,460,84,"🗺️  QUEST — 50 MAP","#2e8b6e");
   txt("Level terbuka: "+qp.unlocked+" / 50",W/2,812,23,"#bfe9f7");
   bigBtn(W/2-230,840,460,84,"♾️  ENDLESS","#5a7a8c");
+  txt("📜 Baca Cerita",W/2,972,27,"#bfe9f7");
   // tombol info ⓘ pojok kanan atas
   ctx.fillStyle="#f3ead8";ctx.beginPath();ctx.arc(664,64,34,0,6.29);ctx.fill();
   ctx.strokeStyle="#5a4632";ctx.lineWidth=4;ctx.stroke();
@@ -1092,6 +1153,12 @@ function tapTile(c,r){
 }
 let drag=null, VIA_DRAG=false; // pindah/gabung WAJIB seret; klik hanya memilih/info
 function handleTap(x,y){
+  if(S.story){
+    if(x>560&&y<260)S.story=null;
+    else{S.story.i++;if(S.story.i>=S.story.pages.length)S.story=null;
+      beep(660,0.07,"triangle",0.05);}
+    return;
+  }
   if(S.showCollection){
     if(Math.hypot(x-668,y-190)<52||x<46||x>674||y<196||y>996)S.showCollection=false;
     return;
@@ -1107,6 +1174,9 @@ function handleTap(x,y){
     if(S.showInfo){S.showInfo=false;return;}
     if(Math.hypot(x-664,y-64)<42){S.showInfo=true;beep(660,0.08,"triangle",0.05);return;}
     if(x>W/2-230&&x<W/2+230&&y>700&&y<784){S.mode="levels";beep(660,0.1,"triangle",0.06);}
+    else if(x>W/2-140&&x<W/2+140&&y>940&&y<1004){
+      S.story={pages:[...STORY_LEVEL[1],...STORY_LEVEL[2],...STORY_LEVEL[3],...STORY_END],i:0};
+      beep(660,0.08,"triangle",0.05);}
     else if(x>W/2-230&&x<W/2+230&&y>840&&y<924){
       const m=S.muted;newGame("endless",1);S.muted=m;S.mode="play";
       toast("Mode Endless — recruit pasukan dulu!");beep(660,0.1,"triangle",0.06);}
