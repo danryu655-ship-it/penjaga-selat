@@ -24,7 +24,7 @@
 </div>
 <script>
 "use strict";
-// ============ Penjaga Selat v4.1.0 (petak + diperbanyak 10 jadi 18, lebih menantang) ============
+// ============ Penjaga Selat v4.2.0 (rule game: procedural variation, material PBR-like, atmospheric scattering, volumetric clouds, particles, motion blur) ============
 // Defense grid + recruit + merge. SATU arena: musuh keluar dari gua di atas,
 // berjalan turun berliku (jalur S) menuju Raja di kanan bawah.
 const W=720,H=1280, COLS=8, ROWS=11, TILE=84, BX=24, BY=150;
@@ -584,6 +584,12 @@ function drawKing(cx,cy,s){
 }
 function drawEnemy(e){
   const x=BX+(e.x+0.5)*TILE,y=BY+(e.y+0.5)*TILE,r=e.r;
+  // motion blur versi air: wake/jejak buih di belakang musuh yang bergerak
+  {const b=PATH[Math.min(e.seg+1,PATH.length-1)],dx=b.x-e.x,dy=b.y-e.y,d=Math.hypot(dx,dy)||1;
+   for(let k=1;k<=3;k++){
+     ctx.strokeStyle="rgba(255,255,255,"+(0.20-k*0.05)+")";ctx.lineWidth=3;
+     ctx.beginPath();ctx.ellipse(x-dx/d*k*17,y-dy/d*k*17+10,r*(0.55+k*0.16),r*0.24,0,0,6.29);ctx.stroke();
+   }}
   if(imgOK(e.type)){
     const bob=Math.sin(S.time*6+e.wob)*4;
     const h=["kraken","naga","rajakepiting"].includes(e.type)?82:68;
@@ -755,6 +761,96 @@ function drawCollection(){
   ctx.strokeStyle="#8a6f45";ctx.lineWidth=4;ctx.stroke();
   txt("✕",x+w-6,y-4,36,"#5a4632");
 }
+// ===== Rule Game Rias (27 Des 2026): sebut tekniknya, bukan "lebih realistis" =====
+// Adaptasi 2D ringan: procedural variation, material PBR-like (kasar/mengilap),
+// atmospheric scattering (kabut jarak + gradasi), volumetric clouds (awan berlapis),
+// particles (titik melayang per zona), motion blur (jejak proyektil + wake musuh).
+function hash2(c,r,seed){let n=(c*374761393+r*668265263+(seed||0)*1442695041)>>>0;
+  n=(n^(n>>13))*1274126177>>>0;return((n^(n>>16))>>>0)/4294967296;}
+function zoneIdx(){return S.gameMode==="quest"?Math.min(4,Math.floor((S.level-1)/10)):0;}
+const ZONE_FX=[
+ {fog:"190,220,230",part:"255,255,255",glow:"255,224,150"},   // Selat Maut: buih laut
+ {fog:"170,230,215",part:"150,240,220",glow:"190,255,225"},   // Teluk Karang: sparkle karang
+ {fog:"215,238,250",part:"255,255,255",glow:"200,230,255"},   // Laut Es: salju
+ {fog:"235,190,160",part:"255,150,80", glow:"255,170,90"},    // Gunung Api: bara
+ {fog:"190,185,240",part:"190,160,255",glow:"205,180,255"}];  // Jurang Naga: debu ungu
+function drawTileMaterial(c,r,ch,x,y){
+  // procedural variation + PBR-like: tiap petak beda bintik/retak/kilau, deterministik
+  const h1=hash2(c,r,1),h2=hash2(c,r,2),h3=hash2(c,r,3);
+  ctx.save();ctx.beginPath();ctx.rect(x+2,y+2,TILE-4,TILE-4);ctx.clip();
+  // kilau specular diagonal (permukaan basah/mengilap), kekuatan beda per petak
+  const sheen=ctx.createLinearGradient(x,y,x+TILE,y+TILE);
+  sheen.addColorStop(0,"rgba(255,255,255,"+(0.05+h1*0.10)+")");
+  sheen.addColorStop(0.5,"rgba(255,255,255,0)");
+  sheen.addColorStop(1,"rgba(0,0,0,"+(0.04+h2*0.08)+")");
+  ctx.fillStyle=sheen;ctx.fillRect(x,y,TILE,TILE);
+  if(ch==="."){ // jalur: pasir basah + buih bergerak (caustics ringan)
+    ctx.fillStyle="rgba(120,95,60,0.20)";
+    for(let i=0;i<5;i++){const px=x+8+hash2(c,r,10+i)*(TILE-16),py=y+8+hash2(c,r,20+i)*(TILE-16);
+      ctx.beginPath();ctx.arc(px,py,1.6+hash2(c,r,30+i)*2.2,0,6.29);ctx.fill();}
+    ctx.strokeStyle="rgba(255,255,255,0.28)";ctx.lineWidth=2;
+    const wy=y+14+((S.time*16+h3*TILE)%(TILE-24));
+    ctx.beginPath();
+    for(let px=0;px<=TILE;px+=12)ctx.lineTo(x+px,wy+Math.sin(px*0.22+S.time*3+h1*9)*2.5);
+    ctx.stroke();
+  }else if(ch==="B"){ // petak bangun: rumput/batu kasar, tidak ada yang kembar
+    ctx.strokeStyle="rgba(70,110,70,0.30)";ctx.lineWidth=2;ctx.lineCap="round";
+    for(let i=0;i<4;i++){const px=x+10+hash2(c,r,40+i)*(TILE-20),py=y+TILE-12-hash2(c,r,50+i)*16;
+      ctx.beginPath();ctx.moveTo(px,py);ctx.lineTo(px-3+h2*6,py-8-h3*6);ctx.stroke();}
+    ctx.fillStyle="rgba(90,80,70,0.22)";
+    ctx.beginPath();ctx.ellipse(x+16+h1*50,y+16+h2*50,4+h3*5,3+h1*3,h2*3,0,6.29);ctx.fill();
+  }else if(ch==="#"){ // batu: faset + retak prosedural
+    ctx.strokeStyle="rgba(20,28,34,0.35)";ctx.lineWidth=2;
+    ctx.beginPath();ctx.moveTo(x+14+h1*20,y+10);
+    ctx.lineTo(x+30+h2*22,y+36+h3*14);ctx.lineTo(x+22+h3*26,y+TILE-12);ctx.stroke();
+    ctx.fillStyle="rgba(255,255,255,0.13)";
+    ctx.beginPath();ctx.moveTo(x+TILE/2,y+8);ctx.lineTo(x+TILE-14,y+TILE-16);
+    ctx.lineTo(x+TILE/2+8,y+TILE-16);ctx.closePath();ctx.fill();
+  }
+  ctx.restore();
+}
+function drawCloudShadows(){
+  // volumetric clouds versi 2D: gumpalan berlapis melayang, bayangan lembut di papan
+  for(let i=0;i<4;i++){
+    const speed=7+i*2.5,span=W+420;
+    const cx=((hash2(i,7,5)*span+S.time*speed)%span)-210;
+    const cy=BY+90+i*215+Math.sin(S.time*0.25+i*1.7)*22;
+    for(let k=0;k<5;k++){
+      const ox=(k-2)*58+hash2(i,k,6)*24,oy=hash2(i,k,7)*30-15,rad=58+hash2(i,k,8)*46;
+      const gr=ctx.createRadialGradient(cx+ox,cy+oy,4,cx+ox,cy+oy,rad);
+      gr.addColorStop(0,"rgba(35,50,60,0.13)");gr.addColorStop(1,"rgba(35,50,60,0)");
+      ctx.fillStyle=gr;ctx.beginPath();ctx.arc(cx+ox,cy+oy,rad,0,6.29);ctx.fill();
+    }
+  }
+}
+function drawAtmosphere(){
+  // atmospheric scattering: objek jauh (atas papan) memudar kena kabut zona + vignette
+  const fx=ZONE_FX[zoneIdx()];
+  const fog=ctx.createLinearGradient(0,BY,0,BY+ROWS*TILE);
+  fog.addColorStop(0,"rgba("+fx.fog+",0.30)");
+  fog.addColorStop(0.45,"rgba("+fx.fog+",0.08)");
+  fog.addColorStop(1,"rgba("+fx.fog+",0)");
+  ctx.fillStyle=fog;ctx.fillRect(BX,BY,COLS*TILE,ROWS*TILE);
+  const glow=ctx.createRadialGradient(W/2,BY+40,30,W/2,BY+40,430);
+  glow.addColorStop(0,"rgba("+fx.glow+",0.20)");glow.addColorStop(1,"rgba("+fx.glow+",0)");
+  ctx.fillStyle=glow;ctx.fillRect(0,0,W,BY+ROWS*TILE);
+  const vig=ctx.createRadialGradient(W/2,H/2,H*0.34,W/2,H/2,H*0.72);
+  vig.addColorStop(0,"rgba(10,18,24,0)");vig.addColorStop(1,"rgba(10,18,24,0.30)");
+  ctx.fillStyle=vig;ctx.fillRect(0,0,W,H);
+}
+function drawAmbientParticles(){
+  // particles per zona: buih/sparkle/salju/bara/debu — 36 titik, ringan di HP
+  const fx=ZONE_FX[zoneIdx()],zi=zoneIdx();
+  for(let i=0;i<36;i++){
+    const h1=hash2(i,3,11),h2=hash2(i,5,12),h3=hash2(i,9,13);
+    const rise=zi===3; // bara naik, sisanya turun/melayang
+    const yy=BY+((h2*ROWS*TILE+(rise?-S.time*(14+h3*18):S.time*(9+h3*14)))%(ROWS*TILE)+ROWS*TILE)%(ROWS*TILE);
+    const xx=BX+h1*COLS*TILE+Math.sin(S.time*(0.7+h3)+i*1.9)*(10+h3*16);
+    const tw=0.35+0.65*Math.abs(Math.sin(S.time*(1.2+h3*1.6)+i*2.3));
+    ctx.fillStyle="rgba("+fx.part+","+(0.16+0.30*tw)+")";
+    ctx.beginPath();ctx.arc(xx,yy,1.4+h3*2.6,0,6.29);ctx.fill();
+  }
+}
 function draw(){
   // latar laut berkabut
   const g=ctx.createLinearGradient(0,0,0,H);
@@ -817,6 +913,7 @@ function draw(){
       ctx.fillRect(x,y,TILE,TILE);
     }
     ctx.strokeStyle="rgba(40,50,58,0.45)";ctx.lineWidth=2;ctx.strokeRect(x+1,y+1,TILE-2,TILE-2);
+    drawTileMaterial(c,r,ch,x,y);
     if(S.locked&&S.locked[key(c,r)]){
       ctx.fillStyle="rgba(70,80,90,0.72)";ctx.fillRect(x+2,y+2,TILE-4,TILE-4);
       const shovelSel=S.selBench>=0&&S.bench[S.selBench]&&S.bench[S.selBench].type==="shovel";
@@ -839,6 +936,7 @@ function draw(){
         ctx.arc(cx,cy,10+i*9,S.time*2.4+i*2.1,S.time*2.4+i*2.1+3.6);ctx.stroke();}
     }
   }
+  drawCloudShadows();
   // jangkauan senjata terpilih
   const selU=S.selTile?S.grid[key(S.selTile[0],S.selTile[1])]:null;
   if(selU){
@@ -910,6 +1008,12 @@ function draw(){
   [...S.enemies].sort((a,b)=>a.y-b.y).forEach(drawEnemy);
   for(const p of S.projs){
     const x=BX+(p.x+0.5)*TILE,y=BY+(p.y+0.5)*TILE;
+    if(p.ang!==undefined){ // motion blur: jejak memudar berlawanan arah gerak
+      for(let k=1;k<=4;k++){
+        ctx.fillStyle="rgba(255,240,200,"+(0.26-k*0.055)+")";
+        ctx.beginPath();ctx.arc(x-Math.cos(p.ang)*k*13,y-Math.sin(p.ang)*k*13,9-k*1.6,0,6.29);ctx.fill();
+      }
+    }
     ctx.save();ctx.translate(x,y);ctx.rotate(S.time*16);
     const pimg=p.type==="bow"?"spear":(p.type==="hero"?"spear":p.type);
     if(imgOK(pimg)){const im=IMG[pimg];ctx.drawImage(im,-27,-27,54,54*im.naturalHeight/im.naturalWidth);}
@@ -927,6 +1031,8 @@ function draw(){
     drawImg(f.name,f.x,f.y,f.size*(0.7+pr*0.55));
     ctx.globalAlpha=1;
   }
+  drawAtmosphere();
+  drawAmbientParticles();
   for(const f of S.floaters)txt(f.txt,f.x,f.y,26,f.color);
 
   // tombol skill badai
