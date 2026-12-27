@@ -24,7 +24,7 @@
 </div>
 <script>
 "use strict";
-// ============ Penjaga Selat v4.3.0 (karakter hidup: idle bernapas/bergoyang, serangan menerjang + tebasan, bayangan dinamis, god rays) ============
+// ============ Penjaga Selat v4.4.0 (ayunan senjata realistis: anticipation-swing-follow-through + motion blur senjata) ============
 // Defense grid + recruit + merge. SATU arena: musuh keluar dari gua di atas,
 // berjalan turun berliku (jalur S) menuju Raja di kanan bawah.
 const W=720,H=1280, COLS=8, ROWS=11, TILE=84, BX=24, BY=150;
@@ -465,12 +465,12 @@ function update(dt){
       if(d<=range&&(!best||e.dist>best.dist))best=e;
     }
     if(best){
-      u.cd=st.rate;u.anim=0.22;
+      u.cd=st.rate;u.anim=0.30;
       {const dx=best.x-c,dy=best.y-r,d=Math.hypot(dx,dy)||1;
        u.atkDx=dx/d;u.atkDy=dy/d;u.atkAng=Math.atan2(dy,dx);
        S.slashes=S.slashes||[];
        S.slashes.push({x:BX+(c+0.5)*TILE,y:BY+(r+0.5)*TILE,ang:u.atkAng,t:0,
-         dur:0.22,melee:st.range<2.2,color:u.type==="axe"?"255,170,90":(u.type==="bow"?"190,230,255":"255,240,190")});}
+         dur:0.30,melee:st.range<2.2,color:u.type==="axe"?"255,170,90":(u.type==="bow"?"190,230,255":"255,240,190")});}
       S.projs.push({x:c,y:r,target:best,type:u.type,
         dmg:st.dmg*Math.pow(1.85,u.lv-1),splash:st.splash,speed:9});
     }
@@ -874,28 +874,61 @@ function drawLivingChar(img,u,cx,cy,bodyH,phase){
   if(!imgOK(img))return false;
   const hero=isHeroType(u.type),token=isToken(u.type);
   const t=S.time*2.1+(phase||0)*6.28;
-  let bob=Math.sin(t)*(hero?4.2:2.6);
-  let sway=Math.sin(t*0.72)*0.035;
-  let squash=1+Math.sin(t*2)*0.018;
+  // langkah di tempat: badan memantul, miring bergantian, kaki siap tempur
+  let bob=-Math.abs(Math.sin(t))*(hero?8:6.5);
+  let sway=Math.sin(t)*0.085;
+  let squash=1+Math.sin(t*2)*0.045;
+  let stepX=Math.sin(t)*4.5;
   let lx=0,ly=0,tilt=0,punch=1;
   if(u.anim>0){
-    const pr=1-Math.min(1,u.anim/0.22);
+    const pr=1-Math.min(1,u.anim/0.30);
     const lunge=Math.sin(pr*Math.PI);
-    lx=(u.atkDx||0)*lunge*(hero?17:14);
+    lx=(u.atkDx||0)*lunge*(hero?24:20);
     ly=(u.atkDy||0)*lunge*(hero?13:10)-lunge*3;
-    tilt=(u.atkDx||0)*lunge*0.16;
+    tilt=(u.atkDx||0)*lunge*0.26;
     punch=1+lunge*0.10;
     bob-=lunge*2;
   }
   if(token){bob=Math.sin(S.time*2.4+(phase||0)*6.28)*4;sway=Math.sin(S.time*1.8+(phase||0)*6.28)*0.06;}
-  drawShadow(cx+4,cy+bodyH*0.46,bodyH*0.42,hero?0.40:0.32);
+  drawShadow(cx+4,cy+bodyH*0.46,bodyH*(0.42+bob*0.006),hero?0.40:0.32);
   const im=IMG[img],h=bodyH*(CHAR_H[img]||1),w=h*im.naturalWidth/im.naturalHeight;
-  ctx.save();ctx.translate(cx+lx,cy+bob+ly);ctx.rotate(sway+tilt);
+  ctx.save();ctx.translate(cx+lx+stepX,cy+bob+ly);ctx.rotate(sway+tilt);
   ctx.scale(punch,punch*squash);
   ctx.globalAlpha=0.20;ctx.drawImage(im,-w/2+2.5,-h/2-2.5,w,h);ctx.globalAlpha=1;
   ctx.drawImage(im,-w/2,-h/2,w,h);
   ctx.restore();
+  if(u.anim>0)drawWeaponSwing(u,cx+lx,cy+bob+ly,bodyH);
   return true;
+}
+function drawWeaponSwing(u,cx,cy,bodyH){
+  // ayunan senjata realistis: anticipation (tarik ke belakang) -> swing cepat ->
+  // follow-through (lewat lalu reda), dengan ghost motion blur di belakang bilah.
+  const map={sword:"sword",axe:"axe",spear:"spear",bow:"bow",
+             hero_petir:"sword",hero_laut:"spear",hero_bulan:"bow",hero:"sword"};
+  const name=map[u.type];if(!name||!imgOK(name))return;
+  const pr=1-Math.min(1,u.anim/0.30);
+  const base=u.atkAng||0;
+  let rel; // sudut relatif terhadap arah musuh
+  if(pr<0.30){const q=pr/0.30;rel=-1.85*(q*q*(3-2*q));}              // anticipation
+  else if(pr<0.68){const q=(pr-0.30)/0.38;rel=-1.85+3.05*(1-Math.pow(1-q,3));} // swing
+  else{const q=(pr-0.68)/0.32;rel=1.20-0.55*(q*q*(3-2*q));}          // follow-through
+  if(u.type==="bow"||u.type==="hero_bulan")rel*=0.25;                 // busur: bidik, bukan ayun
+  const im=IMG[name],size=bodyH*0.98;
+  const hx=cx+bodyH*0.16,hy=cy+bodyH*0.10;                            // poros = tangan
+  for(let g=3;g>=0;g--){
+    const gp=Math.max(0,pr-g*0.055);
+    let gr;
+    if(gp<0.30){const q=gp/0.30;gr=-1.85*(q*q*(3-2*q));}
+    else if(gp<0.68){const q=(gp-0.30)/0.38;gr=-1.85+3.05*(1-Math.pow(1-q,3));}
+    else{const q=(gp-0.68)/0.32;gr=1.20-0.55*(q*q*(3-2*q));}
+    if(u.type==="bow"||u.type==="hero_bulan")gr*=0.25;
+    ctx.save();ctx.translate(hx,hy);
+    ctx.rotate(base+gr+0.785); // gambar senjata miring NE, poros di gagang
+    ctx.globalAlpha=g===0?1:0.16*(4-g)/3;
+    ctx.drawImage(im,-size*0.18,-size*0.82,size,size);
+    ctx.restore();
+  }
+  ctx.globalAlpha=1;
 }
 function drawSlashes(){
   if(!S.slashes)return;
