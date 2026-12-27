@@ -24,7 +24,7 @@
 </div>
 <script>
 "use strict";
-// ============ Penjaga Selat v4.5.1 (tempo animasi ala Empire Warriors: siklus ayunan 0,85 dtk, pose ditahan, tebasan saat impact) ============
+// ============ Penjaga Selat v4.6.0 (goyang dimatikan, Hero frame-by-frame, tidak ada senjata dobel) ============
 // Defense grid + recruit + merge. SATU arena: musuh keluar dari gua di atas,
 // berjalan turun berliku (jalur S) menuju Raja di kanan bawah.
 const W=720,H=1280, COLS=8, ROWS=11, TILE=84, BX=24, BY=150;
@@ -52,7 +52,7 @@ const IMG={};
  "tok_mahkota","tok_petir","tok_bulan","tok_tanduk","tok_trisula","tok_ombak","logo"]
 .forEach(n=>{const im=new Image();im.src="img/"+n+".png";IMG[n]=im;});
 // frame-by-frame serangan: 6 pose asli per pasukan (bukan gambar digerakkan)
-const ANIM={};["sword","axe","spear","bow"].forEach(t=>{ANIM[t]=[];for(let i=0;i<6;i++){const im=new Image();im.src="img/anim_"+t+"_"+i+".png";ANIM[t].push(im);}});
+const ANIM={};["sword","axe","spear","bow","hero_petir","hero_bulan","hero_laut"].forEach(t=>{ANIM[t]=[];for(let i=0;i<6;i++){const im=new Image();im.src="img/anim_"+t+"_"+i+".png";ANIM[t].push(im);}});
 function imgOK(n){const im=IMG[n];return im&&im.complete&&im.naturalWidth>0;}
 function drawImg(n,cx,cy,w,h){
   if(!imgOK(n))return false;
@@ -877,10 +877,7 @@ function drawLivingChar(img,u,cx,cy,bodyH,phase){
   const hero=isHeroType(u.type),token=isToken(u.type);
   const t=S.time*2.1+(phase||0)*6.28;
   // langkah di tempat: badan memantul, miring bergantian, kaki siap tempur
-  let bob=-Math.abs(Math.sin(t))*(hero?8:6.5);
-  let sway=Math.sin(t)*0.085;
-  let squash=1+Math.sin(t*2)*0.045;
-  let stepX=Math.sin(t)*4.5;
+  let bob=0,sway=0,squash=1,stepX=0; // goyang dimatikan (permintaan user)
   let lx=0,ly=0,tilt=0,punch=1;
   if(u.anim>0){
     const pr=1-Math.min(1,u.anim/0.85);
@@ -896,7 +893,7 @@ function drawLivingChar(img,u,cx,cy,bodyH,phase){
     punch=1+lunge*0.10;
     bob-=lunge*2;
   }
-  if(token){bob=Math.sin(S.time*2.4+(phase||0)*6.28)*4;sway=Math.sin(S.time*1.8+(phase||0)*6.28)*0.06;}
+  if(token){bob=0;sway=0;}
   drawShadow(cx+4,cy+bodyH*0.46,bodyH*(0.42+bob*0.006),hero?0.40:0.32);
   const im=IMG[img],h=bodyH*(CHAR_H[img]||1),w=h*im.naturalWidth/im.naturalHeight;
   // pose frame asli saat menyerang; dibalik bila musuh di kiri
@@ -910,7 +907,6 @@ function drawLivingChar(img,u,cx,cy,bodyH,phase){
     const fh=bodyH*1.16,fw=fh*frame.naturalWidth/frame.naturalHeight;
     ctx.drawImage(frame,-fw/2,-fh/2,fw,fh);
   }else{
-    ctx.globalAlpha=0.20;ctx.drawImage(im,-w/2+2.5,-h/2-2.5,w,h);ctx.globalAlpha=1;
     ctx.drawImage(im,-w/2,-h/2,w,h);
   }
   ctx.restore();
@@ -1133,6 +1129,7 @@ function draw(){
   // musuh & proyektil
   [...S.enemies].sort((a,b)=>a.y-b.y).forEach(drawEnemy);
   for(const p of S.projs){
+    if(p.type!=="bow"&&p.type!=="hero_bulan")continue; // melee: tidak ada senjata terbang (dobel)
     const x=BX+(p.x+0.5)*TILE,y=BY+(p.y+0.5)*TILE;
     if(p.ang!==undefined){ // motion blur: jejak memudar berlawanan arah gerak
       for(let k=1;k<=4;k++){
