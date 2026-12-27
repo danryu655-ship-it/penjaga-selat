@@ -24,7 +24,7 @@
 </div>
 <script>
 "use strict";
-// ============ Penjaga Selat v4.4.1 (ayunan badan+senjata jadi satu, tidak ada pedang dobel) ============
+// ============ Penjaga Selat v4.5.0 (animasi frame-by-frame 6 pose per pasukan: tangan/kaki/badan benar-benar bergerak) ============
 // Defense grid + recruit + merge. SATU arena: musuh keluar dari gua di atas,
 // berjalan turun berliku (jalur S) menuju Raja di kanan bawah.
 const W=720,H=1280, COLS=8, ROWS=11, TILE=84, BX=24, BY=150;
@@ -51,6 +51,8 @@ const IMG={};
  "hero_petir","hero_bulan","hero_laut",
  "tok_mahkota","tok_petir","tok_bulan","tok_tanduk","tok_trisula","tok_ombak","logo"]
 .forEach(n=>{const im=new Image();im.src="img/"+n+".png";IMG[n]=im;});
+// frame-by-frame serangan: 6 pose asli per pasukan (bukan gambar digerakkan)
+const ANIM={};["sword","axe","spear","bow"].forEach(t=>{ANIM[t]=[];for(let i=0;i<6;i++){const im=new Image();im.src="img/anim_"+t+"_"+i+".png";ANIM[t].push(im);}});
 function imgOK(n){const im=IMG[n];return im&&im.complete&&im.naturalWidth>0;}
 function drawImg(n,cx,cy,w,h){
   if(!imgOK(n))return false;
@@ -897,10 +899,20 @@ function drawLivingChar(img,u,cx,cy,bodyH,phase){
   if(token){bob=Math.sin(S.time*2.4+(phase||0)*6.28)*4;sway=Math.sin(S.time*1.8+(phase||0)*6.28)*0.06;}
   drawShadow(cx+4,cy+bodyH*0.46,bodyH*(0.42+bob*0.006),hero?0.40:0.32);
   const im=IMG[img],h=bodyH*(CHAR_H[img]||1),w=h*im.naturalWidth/im.naturalHeight;
+  // pose frame asli saat menyerang; dibalik bila musuh di kiri
+  let frame=null;
+  if(u.anim>0&&ANIM[u.type]){const pr=1-Math.min(1,u.anim/0.30);
+    frame=ANIM[u.type][Math.min(5,Math.floor(pr*6))];tilt*=0.25;}
   ctx.save();ctx.translate(cx+lx+stepX,cy+bob+ly);ctx.rotate(sway+tilt);
   ctx.scale(punch,punch*squash);
-  ctx.globalAlpha=0.20;ctx.drawImage(im,-w/2+2.5,-h/2-2.5,w,h);ctx.globalAlpha=1;
-  ctx.drawImage(im,-w/2,-h/2,w,h);
+  if(frame&&frame.complete&&frame.naturalWidth){
+    if((u.atkDx||1)<0)ctx.scale(-1,1);
+    const fh=bodyH*1.16,fw=fh*frame.naturalWidth/frame.naturalHeight;
+    ctx.drawImage(frame,-fw/2,-fh/2,fw,fh);
+  }else{
+    ctx.globalAlpha=0.20;ctx.drawImage(im,-w/2+2.5,-h/2-2.5,w,h);ctx.globalAlpha=1;
+    ctx.drawImage(im,-w/2,-h/2,w,h);
+  }
   ctx.restore();
   return true;
 }
