@@ -24,7 +24,7 @@
 </div>
 <script>
 "use strict";
-// ============ Penjaga Selat v4.4.0 (ayunan senjata realistis: anticipation-swing-follow-through + motion blur senjata) ============
+// ============ Penjaga Selat v4.4.1 (ayunan badan+senjata jadi satu, tidak ada pedang dobel) ============
 // Defense grid + recruit + merge. SATU arena: musuh keluar dari gua di atas,
 // berjalan turun berliku (jalur S) menuju Raja di kanan bawah.
 const W=720,H=1280, COLS=8, ROWS=11, TILE=84, BX=24, BY=150;
@@ -885,7 +885,12 @@ function drawLivingChar(img,u,cx,cy,bodyH,phase){
     const lunge=Math.sin(pr*Math.PI);
     lx=(u.atkDx||0)*lunge*(hero?24:20);
     ly=(u.atkDy||0)*lunge*(hero?13:10)-lunge*3;
-    tilt=(u.atkDx||0)*lunge*0.26;
+    // ayunan utuh: badan+senjata memutar bersama (anticipation -> swing -> follow)
+    let swing;
+    if(pr<0.30){const q=pr/0.30;swing=-0.42*(q*q*(3-2*q));}
+    else if(pr<0.68){const q=(pr-0.30)/0.38;swing=-0.42+1.02*(1-Math.pow(1-q,3));}
+    else{const q=(pr-0.68)/0.32;swing=0.60-0.34*(q*q*(3-2*q));}
+    tilt=swing*((u.atkDx||1)<0?-1:1);
     punch=1+lunge*0.10;
     bob-=lunge*2;
   }
@@ -897,7 +902,6 @@ function drawLivingChar(img,u,cx,cy,bodyH,phase){
   ctx.globalAlpha=0.20;ctx.drawImage(im,-w/2+2.5,-h/2-2.5,w,h);ctx.globalAlpha=1;
   ctx.drawImage(im,-w/2,-h/2,w,h);
   ctx.restore();
-  if(u.anim>0)drawWeaponSwing(u,cx+lx,cy+bob+ly,bodyH);
   return true;
 }
 function drawWeaponSwing(u,cx,cy,bodyH){
@@ -934,10 +938,10 @@ function drawSlashes(){
   if(!S.slashes)return;
   for(const f of S.slashes){
     const pr=f.t/f.dur,a=1-pr;
-    const sweep=f.melee?1.9:0.9,rad=f.melee?52:40;
+    const sweep=f.melee?2.1:0.9,rad=f.melee?64:40;
     const start=f.ang-sweep/2+pr*sweep*0.55;
     ctx.strokeStyle="rgba("+f.color+","+(0.85*a)+")";
-    ctx.lineWidth=7-4*pr;ctx.lineCap="round";
+    ctx.lineWidth=11-6*pr;ctx.lineCap="round";
     ctx.shadowColor="rgba("+f.color+",0.9)";ctx.shadowBlur=12;
     ctx.beginPath();ctx.arc(f.x,f.y,rad,start,start+sweep*0.62);ctx.stroke();
     ctx.strokeStyle="rgba(255,255,255,"+(0.75*a)+")";ctx.lineWidth=2.5;
