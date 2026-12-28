@@ -24,7 +24,7 @@
 </div>
 <script>
 "use strict";
-// ============ Penjaga Selat v5.0.0 (juice: musuh frame asli, hit flash+getar, merge pop, koin melayang, transisi fade, tipografi seragam) ============
+// ============ Penjaga Selat v5.1.0 (animasi serangan 8 pose seragam satu gaya dari sprite asli) ============
 // Defense grid + recruit + merge. SATU arena: musuh keluar dari gua di atas,
 // berjalan turun berliku (jalur S) menuju Raja di kanan bawah.
 const W=720,H=1280, COLS=8, ROWS=11, TILE=76, BX=56, BY=168;
@@ -54,7 +54,7 @@ const IMG={};
 // frame-by-frame serangan: 6 pose asli per pasukan (bukan gambar digerakkan)
 const BGIMG={};[["bg_sea","jpg"],["coral_side","png"],["flag_blue","png"],["wave_foam","png"]]
   .forEach(([n,e])=>{const im=new Image();im.src="img/"+n+"."+e;BGIMG[n]=im;});
-const ANIM={};["sword","axe","spear","bow","hero_petir","hero_bulan","hero_laut"].forEach(t=>{ANIM[t]=[];for(let i=0;i<6;i++){const im=new Image();im.src="img/anim_"+t+"_"+i+".png";ANIM[t].push(im);}});
+const ANIM={};["sword","axe","spear","bow","hero_petir","hero_bulan","hero_laut"].forEach(t=>{ANIM[t]=[];for(let i=0;i<8;i++){const im=new Image();im.src="img/anim_"+t+"_"+i+".png";ANIM[t].push(im);}});
 const IDLE={};["axe","spear","bow"].forEach(t=>{IDLE[t]=[];for(let i=0;i<4;i++){const im=new Image();im.src="img/idle_"+t+"_"+i+".png";IDLE[t].push(im);}});
 const EANIM={};["ular","kepiting","hiu"].forEach(t=>{EANIM[t]=[];for(let i=0;i<4;i++){const im=new Image();im.src="img/ean_"+t+"_"+i+".png";EANIM[t].push(im);}});
 function imgOK(n){const im=IMG[n];return im&&im.complete&&im.naturalWidth>0;}
@@ -908,7 +908,7 @@ function drawLivingChar(img,u,cx,cy,bodyH,phase){
   // pose frame asli saat menyerang; dibalik bila musuh di kiri
   let frame=null;
   if(u.anim>0&&ANIM[u.type]){const pr=1-Math.min(1,u.anim/0.85);
-    frame=ANIM[u.type][pr<0.16?0:pr<0.40?1:pr<0.54?2:pr<0.72?3:pr<0.88?4:5];tilt*=0.12;}
+    frame=ANIM[u.type][Math.min(ANIM[u.type].length-1,Math.floor(pr*ANIM[u.type].length))];tilt*=0.12;}
   else if(IDLE[u.type]){ // idle frame asli: napas + senjata siap (siklus 1,6 dtk)
     const cyc=[0,1,2,3,2,1],idx=Math.floor(((S.time+(phase||0)*1.6)%1.6)/1.6*6)%6;
     frame=IDLE[u.type][cyc[idx]];
