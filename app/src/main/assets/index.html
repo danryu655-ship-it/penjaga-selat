@@ -24,7 +24,7 @@
 </div>
 <script>
 "use strict";
-// ============ Penjaga Selat v5.2.2 (idle kapak/tombak sama dengan serangan, basic attack hero ber-efek sihir) ============
+// ============ Penjaga Selat v5.2.3 (kotak hitam vignette/DOF dihapus, tampilan bersih) ============
 // Defense grid + recruit + merge. SATU arena: musuh keluar dari gua di atas,
 // berjalan turun berliku (jalur S) menuju Raja di kanan bawah.
 const W=720,H=1280, COLS=8, ROWS=11, TILE=76, BX=56, BY=168;
@@ -873,7 +873,7 @@ function drawAtmosphere(){
   glow.addColorStop(0,"rgba("+fx.glow+",0.20)");glow.addColorStop(1,"rgba("+fx.glow+",0)");
   ctx.fillStyle=glow;ctx.fillRect(0,0,W,BY+ROWS*TILE);
   const vig=ctx.createRadialGradient(W/2,H/2,H*0.34,W/2,H/2,H*0.72);
-  vig.addColorStop(0,"rgba(10,18,24,0)");vig.addColorStop(1,"rgba(10,18,24,0.30)");
+  vig.addColorStop(0,"rgba(10,18,24,0)");vig.addColorStop(1,"rgba(10,18,24,0)");
   ctx.fillStyle=vig;ctx.fillRect(0,0,W,H);
 }
 function drawAmbientParticles(){
@@ -1078,7 +1078,7 @@ function drawBakedLight(){
 function drawDOF(){
   // depth of field: tepi lembut, fokus tengah arena
   const gr=ctx.createRadialGradient(W/2,BY+ROWS*TILE/2,ROWS*TILE*0.34,W/2,BY+ROWS*TILE/2,ROWS*TILE*0.72);
-  gr.addColorStop(0,"rgba(10,30,45,0)");gr.addColorStop(1,"rgba(10,30,45,0.30)");
+  gr.addColorStop(0,"rgba(10,30,45,0)");gr.addColorStop(1,"rgba(10,30,45,0)");
   ctx.fillStyle=gr;ctx.fillRect(0,0,W,H);
 }
 function draw(){
