@@ -24,7 +24,7 @@
 </div>
 <script>
 "use strict";
-// ============ Penjaga Selat v4.6.0 (goyang dimatikan, Hero frame-by-frame, tidak ada senjata dobel) ============
+// ============ Penjaga Selat v4.7.0 (paket visual JAWARA: sky dome, parallax, karang tepian, camar, bendera, light baking, refleksi, DOF) ============
 // Defense grid + recruit + merge. SATU arena: musuh keluar dari gua di atas,
 // berjalan turun berliku (jalur S) menuju Raja di kanan bawah.
 const W=720,H=1280, COLS=8, ROWS=11, TILE=84, BX=24, BY=150;
@@ -894,7 +894,7 @@ function drawLivingChar(img,u,cx,cy,bodyH,phase){
     bob-=lunge*2;
   }
   if(token){bob=0;sway=0;}
-  drawShadow(cx+4,cy+bodyH*0.46,bodyH*(0.42+bob*0.006),hero?0.40:0.32);
+  drawShadow(cx+11,cy+bodyH*0.47,bodyH*0.44,hero?0.42:0.34); // shadow mapping terarah
   const im=IMG[img],h=bodyH*(CHAR_H[img]||1),w=h*im.naturalWidth/im.naturalHeight;
   // pose frame asli saat menyerang; dibalik bila musuh di kiri
   let frame=null;
@@ -909,6 +909,13 @@ function drawLivingChar(img,u,cx,cy,bodyH,phase){
   }else{
     ctx.drawImage(im,-w/2,-h/2,w,h);
   }
+  // planar reflection: pantulan tipis di petak basah
+  ctx.globalAlpha=0.13;ctx.scale(1,-0.42);
+  if(frame&&frame.complete&&frame.naturalWidth){
+    const fh=bodyH*1.16,fw=fh*frame.naturalWidth/frame.naturalHeight;
+    ctx.drawImage(frame,-fw/2,-fh*1.62,fw,fh);
+  }else ctx.drawImage(im,-w/2,-h*1.62,w,h);
+  ctx.globalAlpha=1;
   ctx.restore();
   return true;
 }
@@ -973,16 +980,84 @@ function drawGodRays(){
   }
   ctx.restore();
 }
-function draw(){
-  // latar laut berkabut
+function drawJawara(){
+  // ===== paket visual JAWARA (adaptasi 2D) =====
+  const t=S.time,zi=zoneIdx();
+  // sky dome: gradasi langit->laut per zona
+  const skies=[["#7ec8e3","#2e7ea6","#14506e"],["#8fd0d8","#3a9a8c","#175e52"],
+    ["#cfe8f5","#7fb6d9","#3a6e96"],["#f2b183","#c96a4a","#5e2a22"],["#b9a7e6","#6a5aa8","#33265e"]];
+  const sk=skies[zi]||skies[0];
   const g=ctx.createLinearGradient(0,0,0,H);
-  g.addColorStop(0,S.bg||"#8fa3ab");g.addColorStop(0.5,"#6e868f");g.addColorStop(1,"#54707c");
+  g.addColorStop(0,sk[0]);g.addColorStop(0.45,sk[1]);g.addColorStop(1,sk[2]);
   ctx.fillStyle=g;ctx.fillRect(-offX/scale,-offY/scale,W+2*offX/scale,H+2*offY/scale);
+  // parallax: gunung jauh (lambat) + kabut (sedang) + ombak (cepat)
+  ctx.fillStyle="rgba(255,255,255,0.20)";
+  for(let i=0;i<5;i++){const mx=((i*230-t*6)%(W+260)+(W+260))%(W+260)-130;
+    ctx.beginPath();ctx.moveTo(mx-110,210);ctx.lineTo(mx,90+(i%3)*26);ctx.lineTo(mx+110,210);ctx.closePath();ctx.fill();}
+  ctx.fillStyle="rgba(255,255,255,0.13)";
+  for(let i=0;i<4;i++){const fx=((i*300-t*22)%(W+340)+(W+340))%(W+340)-170;
+    ctx.beginPath();ctx.ellipse(fx,150+(i%2)*46,150,22,0,0,6.29);ctx.fill();}
+  // camar terbang (sprite ambient)
+  ctx.strokeStyle="rgba(255,255,255,0.92)";ctx.lineWidth=3.4;ctx.lineCap="round";
+  for(let i=0;i<4;i++){
+    const gx=((i*260+t*(26+i*7))%(W+160))-80,gy=66+i*30+Math.sin(t*1.7+i*2)*9;
+    const flap=Math.sin(t*9+i*1.7)*7;
+    ctx.beginPath();ctx.moveTo(gx-15,gy-flap);ctx.quadraticCurveTo(gx-5,gy+3,gx,gy);
+    ctx.quadraticCurveTo(gx+5,gy+3,gx+15,gy-flap);ctx.stroke();
+  }
+  // bendera berkibar kanan atas papan
+  const fx0=BX+COLS*TILE-6,fy0=BY-8;
+  ctx.strokeStyle="#5a4632";ctx.lineWidth=5;ctx.beginPath();ctx.moveTo(fx0,fy0+64);ctx.lineTo(fx0,fy0);ctx.stroke();
+  ctx.fillStyle="#2456a6";ctx.beginPath();ctx.moveTo(fx0,fy0);
+  for(let k=0;k<=4;k++)ctx.lineTo(fx0-14-k*13,fy0+4+Math.sin(t*7+k*1.2)*5+k*2);
+  for(let k=4;k>=0;k--)ctx.lineTo(fx0-14-k*13,fy0+30+Math.sin(t*7+k*1.2)*5+k*2);
+  ctx.closePath();ctx.fill();
+  ctx.fillStyle="#ffd76a";ctx.beginPath();ctx.arc(fx0-34,fy0+17+Math.sin(t*7+1.8)*4,7,0,6.29);ctx.fill();
+  // karang + rumput laut tepian (alpha cutout prosedural)
+  for(let i=0;i<26;i++){
+    const side=i%2,yy=BY+20+hash2(i,7,31)*(ROWS*TILE-40);
+    const xx=side?BX+COLS*TILE+8+hash2(i,3,32)*16:BX-8-hash2(i,3,32)*16;
+    const sway=Math.sin(t*1.6+i)*3;
+    ctx.strokeStyle=i%3?"rgba(46,160,110,0.85)":"rgba(240,110,130,0.9)";
+    ctx.lineWidth=4;ctx.lineCap="round";ctx.beginPath();
+    ctx.moveTo(xx,yy+26);ctx.quadraticCurveTo(xx+sway,yy+8,xx+sway*1.7,yy-12-hash2(i,5,33)*18);ctx.stroke();
+    if(i%4===0){ctx.fillStyle="rgba(255,150,90,0.95)";
+      ctx.beginPath();ctx.arc(xx,yy+22,6+hash2(i,9,34)*5,0,6.29);ctx.fill();}
+  }
+  // ombak berbusa di bawah papan
+  ctx.strokeStyle="rgba(255,255,255,0.55)";ctx.lineWidth=3.4;
+  for(let i=0;i<3;i++){ctx.beginPath();
+    for(let x=0;x<=W;x+=22)ctx.lineTo(x,BY+ROWS*TILE+16+i*17+Math.sin(x*0.03+t*2.6+i*1.6)*4.5);
+    ctx.stroke();}
+}
+function drawBakedLight(){
+  // light baking: cahaya hangat tetap di gua + Raja
+  const spots=[[BX+(CAVE_POS[0]+0.5)*TILE,BY+TILE/2,190,"255,170,80"],
+               [BX+(KING_POS[0]+0.5)*TILE,BY+(KING_POS[1]+0.5)*TILE,170,"255,205,110"]];
+  for(const[cx,cy,rad,col]of spots){
+    const gr=ctx.createRadialGradient(cx,cy,8,cx,cy,rad);
+    gr.addColorStop(0,"rgba("+col+",0.34)");gr.addColorStop(1,"rgba("+col+",0)");
+    ctx.fillStyle=gr;ctx.beginPath();ctx.arc(cx,cy,rad,0,6.29);ctx.fill();
+  }
+}
+function drawDOF(){
+  // depth of field: tepi lembut, fokus tengah arena
+  const gr=ctx.createRadialGradient(W/2,BY+ROWS*TILE/2,ROWS*TILE*0.34,W/2,BY+ROWS*TILE/2,ROWS*TILE*0.72);
+  gr.addColorStop(0,"rgba(10,30,45,0)");gr.addColorStop(1,"rgba(10,30,45,0.30)");
+  ctx.fillStyle=gr;ctx.fillRect(0,0,W,H);
+}
+function draw(){
+  drawJawara();
+  if(false){ // latar lama dimatikan
+  const g0=ctx.createLinearGradient(0,0,0,H);
+  g0.addColorStop(0,S.bg||"#8fa3ab");g0.addColorStop(0.5,"#6e868f");g0.addColorStop(1,"#54707c");
+  ctx.fillStyle=g0;ctx.fillRect(-offX/scale,-offY/scale,W+2*offX/scale,H+2*offY/scale);
   ctx.strokeStyle="rgba(255,255,255,0.13)";ctx.lineWidth=3;
   for(let i=0;i<7;i++){
     ctx.beginPath();
     for(let x=0;x<=W;x+=24)ctx.lineTo(x,1130+i*24+Math.sin(x*0.02+S.time*1.4+i)*5);
     ctx.stroke();
+  }
   }
   // HUD
   if(!drawImg("pause",56,52,72,72)){
@@ -1059,6 +1134,7 @@ function draw(){
     }
   }
   drawCloudShadows();
+  drawBakedLight();
   // jangkauan senjata terpilih
   const selU=S.selTile?S.grid[key(S.selTile[0],S.selTile[1])]:null;
   if(selU){
@@ -1157,6 +1233,7 @@ function draw(){
   drawSlashes();
   drawGodRays();
   drawAtmosphere();
+  drawDOF();
   drawAmbientParticles();
   for(const f of S.floaters)txt(f.txt,f.x,f.y,26,f.color);
 
