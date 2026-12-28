@@ -24,7 +24,7 @@
 </div>
 <script>
 "use strict";
-// ============ Penjaga Selat v5.1.4 (kartu putih dibersihkan total, panah meluncur lurus searah target) ============
+// ============ Penjaga Selat v5.1.6 (pedang/kapak/tombak frame bersih 6 pose, pemanah 8 pose) ============
 // Defense grid + recruit + merge. SATU arena: musuh keluar dari gua di atas,
 // berjalan turun berliku (jalur S) menuju Raja di kanan bawah.
 const W=720,H=1280, COLS=8, ROWS=11, TILE=76, BX=56, BY=168;
@@ -54,7 +54,7 @@ const IMG={};
 // frame-by-frame serangan: 6 pose asli per pasukan (bukan gambar digerakkan)
 const BGIMG={};[["bg_sea","jpg"],["coral_side","png"],["flag_blue","png"],["wave_foam","png"]]
   .forEach(([n,e])=>{const im=new Image();im.src="img/"+n+"."+e;BGIMG[n]=im;});
-const ANIM={};["sword","axe","spear","bow","hero_petir","hero_bulan","hero_laut"].forEach(t=>{ANIM[t]=[];for(let i=0;i<8;i++){const im=new Image();im.src="img/anim_"+t+"_"+i+".png";ANIM[t].push(im);}});
+const ANIM={},ANIM_N={sword:6,axe:6,spear:6,bow:8,hero_petir:6,hero_bulan:6,hero_laut:6};["sword","axe","spear","bow","hero_petir","hero_bulan","hero_laut"].forEach(t=>{ANIM[t]=[];for(let i=0;i<ANIM_N[t];i++){const im=new Image();im.src="img/anim_"+t+"_"+i+".png";ANIM[t].push(im);}});
 const IDLE={};["axe","spear","bow"].forEach(t=>{IDLE[t]=[];for(let i=0;i<4;i++){const im=new Image();im.src="img/idle_"+t+"_"+i+".png";IDLE[t].push(im);}});
 const EANIM={};["ular","kepiting","hiu"].forEach(t=>{EANIM[t]=[];for(let i=0;i<4;i++){const im=new Image();im.src="img/ean_"+t+"_"+i+".png";EANIM[t].push(im);}});
 function imgOK(n){const im=IMG[n];return im&&im.complete&&im.naturalWidth>0;}
