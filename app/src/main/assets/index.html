@@ -24,7 +24,7 @@
 </div>
 <script>
 "use strict";
-// ============ Penjaga Selat v5.2.3 (kotak hitam vignette/DOF dihapus, tampilan bersih) ============
+// ============ Penjaga Selat v5.2.4 (mode Quest boss hanya stun, tanpa menghilang) ============
 // Defense grid + recruit + merge. SATU arena: musuh keluar dari gua di atas,
 // berjalan turun berliku (jalur S) menuju Raja di kanan bawah.
 const W=720,H=1280, COLS=8, ROWS=11, TILE=76, BX=56, BY=168;
@@ -433,7 +433,7 @@ function update(dt){
       e.invisT=Math.max(0,(e.invisT||0)-dt);
       if(e.skillT<=0){
         e.skillT=12;
-        if(Math.random()<0.5){ // STUN: pasukan Lv.2 ke bawah lumpuh 3 dtk
+        if(S.gameMode==="quest"||Math.random()<0.5){ // STUN (Quest: selalu stun, tanpa menghilang)
           let n=0;for(const k in S.grid){const u=S.grid[k];
             if(!isHeroType(u.type)&&TYPES.includes(u.type)&&u.lv<=2){u.stunT=3;n++;}}
           toast("💫 BOS STUN! "+n+" pasukan Lv.2 ke bawah lumpuh!");
