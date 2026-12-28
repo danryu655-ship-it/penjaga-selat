@@ -5,6 +5,12 @@ Game defense-grid Android (portrait) buatan Danryu & Rias.
 Ular laut menyerbu lewat Selat Maut! Rekrut pasukan, seret ke petak biru,
 gabungkan dua pasukan sama untuk naik level, dan jaga Raja (3 nyawa).
 
+## Tampilan
+
+| Menu utama | Gameplay |
+|---|---|
+| ![Menu utama](docs/screenshots/menu.png) | ![Gameplay](docs/screenshots/gameplay.png) |
+
 ## Fitur
 
 - **Quest 50 map** — 5 zona (Selat Maut, Teluk Karang, Laut Es, Gunung Api,
