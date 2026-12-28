@@ -24,7 +24,7 @@
 </div>
 <script>
 "use strict";
-// ============ Penjaga Selat v5.1.6 (pedang/kapak/tombak frame bersih 6 pose, pemanah 8 pose) ============
+// ============ Penjaga Selat v5.2.0 (skill boss stun + menghilang, kartu petak dihapus anti dobel) ============
 // Defense grid + recruit + merge. SATU arena: musuh keluar dari gua di atas,
 // berjalan turun berliku (jalur S) menuju Raja di kanan bawah.
 const W=720,H=1280, COLS=8, ROWS=11, TILE=76, BX=56, BY=168;
@@ -428,6 +428,22 @@ function update(dt){
   // musuh jalan
   for(const e of S.enemies){
     if(e.flash>0)e.flash-=dt;
+    if(["kraken","naga","rajakepiting"].includes(e.type)&&!e.dead){
+      e.skillT=(e.skillT===undefined?8:e.skillT)-dt;
+      e.invisT=Math.max(0,(e.invisT||0)-dt);
+      if(e.skillT<=0){
+        e.skillT=12;
+        if(Math.random()<0.5){ // STUN: pasukan Lv.2 ke bawah lumpuh 3 dtk
+          let n=0;for(const k in S.grid){const u=S.grid[k];
+            if(!isHeroType(u.type)&&TYPES.includes(u.type)&&u.lv<=2){u.stunT=3;n++;}}
+          toast("💫 BOS STUN! "+n+" pasukan Lv.2 ke bawah lumpuh!");
+          burst(e.x,e.y,"#c9a7ff",26);beep(220,0.25,"sawtooth",0.06);
+        }else{ // MENGHILANG: hanya Hero yang bisa menyerang
+          e.invisT=4;toast("👻 BOS MENGHILANG! Hanya Hero yang bisa menyerang!");
+          burst(e.x,e.y,"#9adbe8",26);beep(880,0.2,"sine",0.05);
+        }
+      }
+    }
     if(e.slowT>0)e.slowT-=dt;
     let move=e.speed*(e.slowT>0?0.55:1)*dt;
     while(move>0&&e.seg<PATH.length-1){
@@ -450,7 +466,7 @@ function update(dt){
   for(const k of Object.keys(S.grid).sort((a,b)=>a.split(',')[1]-b.split(',')[1])){
     const u=S.grid[k],[c,r]=k.split(",").map(Number);
     const st=WEAPONS[u.type];
-    u.cd-=dt;if(u.anim>0)u.anim-=dt;
+    u.cd-=dt;if(u.anim>0)u.anim-=dt;if(u.stunT>0){u.stunT-=dt;continue;}
     if(isHeroType(u.type)&&u.type!=="hero"){
       u.skillT=(u.skillT===undefined?15:u.skillT)-dt;
       if(u.skillT<=0&&S.enemies.length){castHeroSkill(u,c,r);u.skillT=30;}
@@ -467,6 +483,7 @@ function update(dt){
     const range=st.range+(u.lv-1)*0.08;
     let best=null;
     for(const e of S.enemies){
+      if(e.invisT>0&&!isHeroType(u.type))continue;
       const d=Math.hypot(e.x-c,e.y-r);
       if(d<=range&&(!best||e.dist>best.dist))best=e;
     }
@@ -610,7 +627,7 @@ function drawEnemy(e){
     ctx.save();ctx.translate(x,y+bob);
     if((e.type==="ular"||e.type==="hiu"||e.type==="naga")&&e.dirx>0)ctx.scale(-1,1);
     if((e.type==="ular"||e.type==="hiu")&&e.dirx<0)ctx.scale(-1,1);
-    if(e.flash>0)ctx.globalAlpha=0.55;
+    if(e.flash>0)ctx.globalAlpha=0.55;if(e.invisT>0)ctx.globalAlpha=0.28;
     const efr=EANIM[e.type]?EANIM[e.type][Math.floor((S.time*5+e.wob)%4)]:null;
     const im=(efr&&efr.complete&&efr.naturalWidth)?efr:IMG[e.type];
     const w=h*im.naturalWidth/im.naturalHeight;
@@ -1192,7 +1209,6 @@ function draw(){
   Object.values(S.grid).forEach(countPair);S.bench.forEach(countPair);
   for(const k in S.grid){
     const u=S.grid[k],[c,r]=k.split(",").map(Number),[x,y]=tileXY(c,r);
-    ctx.fillStyle=WEAPONS[u.type].tint;rr(x+5,y+5,TILE-10,TILE-10,10);ctx.fill();
     ctx.strokeStyle=u.type==="hero"?"#a855c9":"rgba(90,70,50,0.5)";ctx.lineWidth=u.type==="hero"?4:2;ctx.stroke();
     if(!isToken(u.type)&&u.type!=="apple"&&u.type!=="shovel")
       drawAura(x+TILE/2,y+TILE/2,u.lv,40+u.lv*2);
@@ -1219,6 +1235,7 @@ function draw(){
       txt(String(u.lv),x+TILE-14,y+15,20,"#ffd76a");
     }else drawWeaponIcon(u.type,x+TILE/2,y+TILE/2,58,u.lv);
     if(pairCount[u.type+u.lv]>1)txt("⬆",x+TILE-16,y+TILE-16,26,"#3fae4a");
+    if(u.stunT>0)txt("💫",x+TILE/2,y+8,30,"#c9a7ff");
   }
   // raja + hati
   {const[x,y]=tileXY(KING_POS[0],KING_POS[1]);
