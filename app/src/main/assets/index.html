@@ -24,7 +24,7 @@
 </div>
 <script>
 "use strict";
-// ============ Penjaga Selat v5.1.0 (animasi serangan 8 pose seragam satu gaya dari sprite asli) ============
+// ============ Penjaga Selat v5.1.1 (frame dikunci seukuran petak, tidak meluber/dobel ke tetangga) ============
 // Defense grid + recruit + merge. SATU arena: musuh keluar dari gua di atas,
 // berjalan turun berliku (jalur S) menuju Raja di kanan bawah.
 const W=720,H=1280, COLS=8, ROWS=11, TILE=76, BX=56, BY=168;
@@ -920,13 +920,14 @@ function drawLivingChar(img,u,cx,cy,bodyH,phase){
   ctx.scale(punch,punch*squash);
   if(frame&&frame.complete&&frame.naturalWidth){
     if((u.atkDx||1)<0)ctx.scale(-1,1);
-    const fh=bodyH*1.16,fw=fh*frame.naturalWidth/frame.naturalHeight;
+    let fh=bodyH*0.96,fw=fh*frame.naturalWidth/frame.naturalHeight;
+    const maxW=TILE*1.02;if(fw>maxW){fh*=maxW/fw;fw=maxW;} // kunci di dalam petak
     ctx.drawImage(frame,-fw/2,-fh/2,fw,fh);
   }else{
     ctx.drawImage(im,-w/2,-h/2,w,h);
   }
   // planar reflection: pantulan tipis di petak basah
-  ctx.globalAlpha=0.13;ctx.scale(1,-0.42);
+  ctx.globalAlpha=0;ctx.scale(1,-0.42);
   if(frame&&frame.complete&&frame.naturalWidth){
     const fh=bodyH*1.16,fw=fh*frame.naturalWidth/frame.naturalHeight;
     ctx.drawImage(frame,-fw/2,-fh*1.62,fw,fh);
