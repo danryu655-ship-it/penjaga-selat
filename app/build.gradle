@@ -11,8 +11,8 @@ android {
         applicationId 'com.danryu.penjagaselat'
         minSdk 24
         targetSdk 35
-        versionCode 43
-        versionName "5.1.1"
+        versionCode 44
+        versionName "5.1.2"
     }
 
     // Permanent signing key for this app: app/release.keystore, created with
