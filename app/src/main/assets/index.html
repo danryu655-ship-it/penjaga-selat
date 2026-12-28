@@ -24,7 +24,7 @@
 </div>
 <script>
 "use strict";
-// ============ Penjaga Selat v5.1.3 (ukuran frame diratakan: tinggi seragam, kaki sejajar, latar bersih) ============
+// ============ Penjaga Selat v5.1.4 (kartu putih dibersihkan total, panah meluncur lurus searah target) ============
 // Defense grid + recruit + merge. SATU arena: musuh keluar dari gua di atas,
 // berjalan turun berliku (jalur S) menuju Raja di kanan bawah.
 const W=720,H=1280, COLS=8, ROWS=11, TILE=76, BX=56, BY=168;
@@ -1238,11 +1238,14 @@ function draw(){
         ctx.beginPath();ctx.arc(x-Math.cos(p.ang)*k*13,y-Math.sin(p.ang)*k*13,9-k*1.6,0,6.29);ctx.fill();
       }
     }
-    ctx.save();ctx.translate(x,y);ctx.rotate(S.time*16);
-    const pimg=p.type==="bow"?"spear":(p.type==="hero"?"spear":p.type);
-    if(imgOK(pimg)){const im=IMG[pimg];ctx.drawImage(im,-27,-27,54,54*im.naturalHeight/im.naturalWidth);}
-    else{ctx.strokeStyle="#ffffff";ctx.lineWidth=5;ctx.lineCap="round";
-      ctx.beginPath();ctx.moveTo(-11,0);ctx.lineTo(11,0);ctx.stroke();}
+    // anak panah lurus searah target (tidak berputar, bukan tombak)
+    ctx.save();ctx.translate(x,y);ctx.rotate(p.ang||0);
+    ctx.strokeStyle="#8a5a2b";ctx.lineWidth=4;ctx.lineCap="round";
+    ctx.beginPath();ctx.moveTo(-17,0);ctx.lineTo(15,0);ctx.stroke();
+    ctx.fillStyle="#dfe7ee";ctx.beginPath();
+    ctx.moveTo(23,0);ctx.lineTo(13,-6);ctx.lineTo(13,6);ctx.closePath();ctx.fill();
+    ctx.fillStyle="#e05252";ctx.beginPath();
+    ctx.moveTo(-17,0);ctx.lineTo(-25,-7);ctx.lineTo(-21,0);ctx.lineTo(-25,7);ctx.closePath();ctx.fill();
     ctx.restore();
   }
   for(const p of S.parts){
