@@ -24,7 +24,7 @@
 </div>
 <script>
 "use strict";
-// ============ Penjaga Selat v4.8.0 (papan pulau seperti konsep: papan diperkecil, bingkai kayu-batu, tile tekstur kaya) ============
+// ============ Penjaga Selat v4.9.0 (lebih hidup ala Unity: animasi idle frame asli, sorting kedalaman baris, cahaya gua/Raja) ============
 // Defense grid + recruit + merge. SATU arena: musuh keluar dari gua di atas,
 // berjalan turun berliku (jalur S) menuju Raja di kanan bawah.
 const W=720,H=1280, COLS=8, ROWS=11, TILE=76, BX=56, BY=168;
@@ -55,6 +55,7 @@ const IMG={};
 const BGIMG={};[["bg_sea","jpg"],["coral_side","png"],["flag_blue","png"],["wave_foam","png"]]
   .forEach(([n,e])=>{const im=new Image();im.src="img/"+n+"."+e;BGIMG[n]=im;});
 const ANIM={};["sword","axe","spear","bow","hero_petir","hero_bulan","hero_laut"].forEach(t=>{ANIM[t]=[];for(let i=0;i<6;i++){const im=new Image();im.src="img/anim_"+t+"_"+i+".png";ANIM[t].push(im);}});
+const IDLE={};["axe","spear","bow"].forEach(t=>{IDLE[t]=[];for(let i=0;i<4;i++){const im=new Image();im.src="img/idle_"+t+"_"+i+".png";IDLE[t].push(im);}});
 function imgOK(n){const im=IMG[n];return im&&im.complete&&im.naturalWidth>0;}
 function drawImg(n,cx,cy,w,h){
   if(!imgOK(n))return false;
@@ -445,7 +446,7 @@ function update(dt){
   }
   S.enemies=S.enemies.filter(e=>!e.dead);
   // senjata menembak
-  for(const k in S.grid){
+  for(const k of Object.keys(S.grid).sort((a,b)=>a.split(',')[1]-b.split(',')[1])){
     const u=S.grid[k],[c,r]=k.split(",").map(Number);
     const st=WEAPONS[u.type];
     u.cd-=dt;if(u.anim>0)u.anim-=dt;
@@ -902,6 +903,13 @@ function drawLivingChar(img,u,cx,cy,bodyH,phase){
   let frame=null;
   if(u.anim>0&&ANIM[u.type]){const pr=1-Math.min(1,u.anim/0.85);
     frame=ANIM[u.type][pr<0.16?0:pr<0.40?1:pr<0.54?2:pr<0.72?3:pr<0.88?4:5];tilt*=0.12;}
+  else if(IDLE[u.type]){ // idle frame asli: napas + senjata siap (siklus 1,6 dtk)
+    const cyc=[0,1,2,3,2,1],idx=Math.floor(((S.time+(phase||0)*1.6)%1.6)/1.6*6)%6;
+    frame=IDLE[u.type][cyc[idx]];
+  }else if(ANIM[u.type]){ // pedang/hero: pose siap<->angkat senjata halus
+    const idx=Math.floor(((S.time+(phase||0)*1.6)%1.6)/0.8)%2;
+    frame=ANIM[u.type][idx?1:0];
+  }
   ctx.save();ctx.translate(cx+lx+stepX,cy+bob+ly);ctx.rotate(sway+tilt);
   ctx.scale(punch,punch*squash);
   if(frame&&frame.complete&&frame.naturalWidth){
