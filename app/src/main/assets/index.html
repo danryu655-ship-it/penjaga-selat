@@ -24,10 +24,10 @@
 </div>
 <script>
 "use strict";
-// ============ Penjaga Selat v4.7.1 (aset gambar asli sesuai konsep: latar laut, karang tepian, bendera, ombak) ============
+// ============ Penjaga Selat v4.8.0 (papan pulau seperti konsep: papan diperkecil, bingkai kayu-batu, tile tekstur kaya) ============
 // Defense grid + recruit + merge. SATU arena: musuh keluar dari gua di atas,
 // berjalan turun berliku (jalur S) menuju Raja di kanan bawah.
-const W=720,H=1280, COLS=8, ROWS=11, TILE=84, BX=24, BY=150;
+const W=720,H=1280, COLS=8, ROWS=11, TILE=76, BX=56, BY=168;
 const cv=document.getElementById('cv'), ctx=cv.getContext('2d');
 let scale=1, offX=0, offY=0;
 function resize(){
@@ -1019,11 +1019,11 @@ function drawJawara(){
   // karang gambar asli tepian kiri-kanan
   const cor=BGIMG.coral_side;
   if(cor&&cor.complete&&cor.naturalWidth){
-    const cw2=104,ch2=ROWS*TILE+70;
+    const cw2=150,ch2=ROWS*TILE+110;
     ctx.save();ctx.globalAlpha=0.97;
-    ctx.drawImage(cor,-cw2*0.42,BY-24,cw2,ch2);
+    ctx.drawImage(cor,-cw2*0.46,BY-40,cw2,ch2);
     ctx.translate(W,0);ctx.scale(-1,1);
-    ctx.drawImage(cor,-cw2*0.42,BY-24,cw2,ch2);
+    ctx.drawImage(cor,-cw2*0.46,BY-40,cw2,ch2);
     ctx.restore();
   }
   // ombak gambar asli di bawah papan
@@ -1094,6 +1094,13 @@ function draw(){
   // nyawa di atas raja digambar di papan; info musuh tersisa
   if(S.waveActive)txt("Musuh tersisa: "+(S.queue.length+S.enemies.length),W/2,128,24,"#ffffff");
 
+  // bingkai pulau: bayangan melayang + tepian kayu-batu
+  ctx.save();
+  ctx.shadowColor="rgba(5,35,55,0.55)";ctx.shadowBlur=34;ctx.shadowOffsetY=18;
+  ctx.fillStyle="#6b4a2f";rr(BX-16,BY-16,COLS*TILE+32,ROWS*TILE+32,26);ctx.fill();
+  ctx.restore();
+  ctx.strokeStyle="#8a6238";ctx.lineWidth=10;rr(BX-11,BY-11,COLS*TILE+22,ROWS*TILE+22,22);ctx.stroke();
+  ctx.strokeStyle="rgba(255,220,160,0.65)";ctx.lineWidth=3;rr(BX-16,BY-16,COLS*TILE+32,ROWS*TILE+32,26);ctx.stroke();
   // papan
   for(let r=0;r<ROWS;r++)for(let c=0;c<COLS;c++){
     const ch=MAP[r][c],[x,y]=tileXY(c,r);
